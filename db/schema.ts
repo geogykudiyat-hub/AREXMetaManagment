@@ -1,0 +1,238 @@
+import { sql } from "drizzle-orm";
+import { bigint, boolean, check, customType, foreignKey, index, integer, pgSchema, primaryKey, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+
+// Each part of the app has its own schema (folder) in Postgres; `public` stays empty. Add new modules the same way and
+// list the schema in db/lock-data-api.sql and db/index.ts.
+export const accountsSchema = pgSchema("accounts");
+export const signInSchema = pgSchema("sign_in");
+export const orgSchema = pgSchema("org");
+export const salesSchema = pgSchema("sales");
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
+/** The people who can sign in. There is no sign-up: the first administrator comes from scripts/create-admin.mjs. */
+export const users = accountsSchema.table("users", {
+  id: serial("id").primaryKey(),
+  fullName: text("full_name").notNull(),
+  email: text("email").notNull(),
+  role: text("role").notNull().default("member"), // "admin" | "member"
+  active: boolean("active").notNull().default(true),
+  passwordHash: text("password_hash"),
+  // Changing the password ends every session and every trusted browser of that person.
+  passwordChangedAt: text("password_changed_at"),
+  lastSignInAt: text("last_sign_in_at"),
+  createdAt: text("created_at").notNull(),
+  // The institution an administrator runs, and the one a manager or sales person works for (org.institutions).
+  // Empty only for the very first administrator, until they fill in the institution's details.
+  institutionId: text("institution_id"),
+  phone: text("phone"),
+  // Set when someone else chose the password (a new person, or a reset): they must choose their own before anything else.
+  mustChangePassword: boolean("must_change_password").notNull().default(false),
+  addedBy: integer("added_by"),
+  // Set when an administrator or manager deactivates the person (active = false); cleared when they come back.
+  deactivatedAt: text("deactivated_at"),
+}, table => [
+  uniqueIndex("uq_users_email").on(table.email),
+  index("idx_users_institution").on(table.institutionId),
+  foreignKey({ columns: [table.institutionId], foreignColumns: [institutions.id], name: "fk_users_institution" }),
+]);
+
+/** One row per signed-in browser. Only a hash of the cookie's token is kept. */
+export const sessions = signInSchema.table("sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id),
+  expiresAt: text("expires_at").notNull(),
+  passwordChangedAt: text("password_changed_at"),
+  // An administrator's choice, made after each sign-in (design option C): which institution, and optionally which one
+  // of its centers, every screen shows. viewChosen false: not chosen yet, so the choose page opens. Chosen with no
+  // institution: all institutions. Only administrators have one; it never widens what anyone may see.
+  viewInstitutionId: text("view_institution_id"),
+  viewCenterId: text("view_center_id"),
+  viewChosen: boolean("view_chosen").notNull().default(false),
+}, table => [index("idx_sessions_user").on(table.userId)]);
+
+/** The code step, opened once the password is correct. Only a hash of the code is kept. */
+export const loginChallenges = signInSchema.table("login_challenges", {
+  id: text("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id),
+  codeHash: text("code_hash").notNull(),
+  recipient: text("recipient").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  sends: integer("sends").notNull().default(1),
+  lastSentAt: text("last_sent_at").notNull(),
+  expiresAt: text("expires_at").notNull(),
+  consumedAt: text("consumed_at"),
+  createdAt: text("created_at").notNull(),
+}, table => [index("idx_login_challenges_user").on(table.userId, table.createdAt)]);
+
+/** Password attempts that have not (yet) succeeded, by hash of the e-mail and of the network address. */
+export const signInAttempts = signInSchema.table("sign_in_attempts", {
+  id: serial("id").primaryKey(),
+  emailHash: text("email_hash").notNull(),
+  addressHash: text("address_hash").notNull(),
+  createdAt: text("created_at").notNull(),
+}, table => [
+  index("idx_sign_in_attempts_email").on(table.emailHash, table.createdAt),
+  index("idx_sign_in_attempts_address").on(table.addressHash, table.createdAt),
+]);
+
+/** A browser that passed the code skips it for 30 days, while the password stays the same. */
+export const trustedDevices = signInSchema.table("trusted_devices", {
+  id: serial("id").primaryKey(),
+  tokenHash: text("token_hash").notNull(),
+  userId: integer("user_id").notNull().references(() => users.id),
+  expiresAt: text("expires_at").notNull(),
+  passwordChangedAt: text("password_changed_at"),
+}, table => [uniqueIndex("uq_trusted_devices").on(table.tokenHash, table.userId)]);
+
+/* ------------------------------------------------------------------ institutions, centers and staff (schema org) */
+
+/** A business: its name and contact details, and its centers. Logo and categories belong to each center. */
+export const institutions = orgSchema.table("institutions", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  shortName: text("short_name").notNull().default(""),
+  phone: text("phone").notNull().default(""),
+  email: text("email").notNull().default(""),
+  address: text("address").notNull().default(""),
+  gstNo: text("gst_no").notNull().default(""),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  // Deleted: hidden everywhere, restorable for 30 days (its centers are deleted with it).
+  deletedAt: text("deleted_at"),
+});
+
+/** What a center sells, picked when a sale is recorded there. Hidden, never deleted, once a sale uses it. */
+export const categories = orgSchema.table("categories", {
+  id: text("id").primaryKey(),
+  centerId: text("center_id").notNull().references(() => centers.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  position: integer("position").notNull().default(0),
+  active: boolean("active").notNull().default(true),
+  createdAt: text("created_at").notNull(),
+}, table => [uniqueIndex("uq_categories_name").on(table.centerId, sql`lower(${table.name})`)]);
+
+/** A shop or branch of an institution. */
+export const centers = orgSchema.table("centers", {
+  id: text("id").primaryKey(),
+  institutionId: text("institution_id").notNull().references(() => institutions.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  code: text("code").notNull(),
+  city: text("city").notNull().default(""),
+  address: text("address").notNull().default(""),
+  phone: text("phone").notNull().default(""),
+  active: boolean("active").notNull().default(true),
+  createdAt: text("created_at").notNull(),
+  // A small WebP or PNG (at most 64 KB, longest side 256 px), served with a long cache keyed by logo_hash. None: the app's logo.
+  logo: bytea("logo"),
+  logoType: text("logo_type"),
+  logoHash: text("logo_hash"),
+  // Deleted: also closed (active = false), hidden everywhere, restorable for 30 days. The row stays so past sales keep it.
+  deletedAt: text("deleted_at"),
+}, table => [uniqueIndex("uq_centers_code").on(table.institutionId, sql`lower(${table.code})`).where(sql`${table.deletedAt} is null`)]);
+
+/** Who works at which center, and as what. One person may work at several centers. */
+export const staffCenters = orgSchema.table("staff_centers", {
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  centerId: text("center_id").notNull().references(() => centers.id, { onDelete: "cascade" }),
+  role: text("role").notNull(), // "manager" | "sales"
+  addedBy: integer("added_by"),
+  addedAt: text("added_at").notNull(),
+}, table => [
+  primaryKey({ columns: [table.userId, table.centerId] }),
+  index("idx_staff_centers_center").on(table.centerId),
+  check("ck_staff_centers_role", sql`${table.role} in ('manager', 'sales')`),
+]);
+
+/**
+ * A center's value tiers, set by its manager: a customer belongs to the highest tier whose minimum their spend reaches.
+ * Every center that has tiers has one starting at 0, so everybody has a tier.
+ */
+export const valueTiers = orgSchema.table("value_tiers", {
+  id: text("id").primaryKey(),
+  centerId: text("center_id").notNull().references(() => centers.id, { onDelete: "cascade" }),
+  label: text("label").notNull(),
+  minValue: bigint("min_value", { mode: "number" }).notNull(),
+  updatedBy: integer("updated_by"),
+  updatedAt: text("updated_at").notNull(),
+}, table => [
+  uniqueIndex("uq_value_tiers_label").on(table.centerId, sql`lower(${table.label})`),
+  uniqueIndex("uq_value_tiers_min").on(table.centerId, table.minValue),
+  check("ck_value_tiers_min", sql`${table.minValue} >= 0`),
+]);
+
+/* ------------------------------------------------------------------ customers and what they bought (schema sales) */
+
+/** One person per phone number within an institution, however many centers they buy at. */
+export const customers = salesSchema.table("customers", {
+  id: text("id").primaryKey(),
+  institutionId: text("institution_id").notNull().references(() => institutions.id, { onDelete: "cascade" }),
+  // As enquiries keep them: 9876543210, or +447700900123 abroad.
+  phone: text("phone").notNull(),
+  name: text("name").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, table => [uniqueIndex("uq_customers_phone").on(table.institutionId, table.phone)]);
+
+/**
+ * One sale at one center: from an enquiry marked sold, a walk-in added by hand, or a row of an uploaded file. A
+ * customer's tier at a center is their spend there over the last 12 months, against that center's value tiers.
+ */
+export const purchases = salesSchema.table("purchases", {
+  id: text("id").primaryKey(),
+  customerId: text("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),
+  centerId: text("center_id").notNull().references(() => centers.id),
+  // The enquiry it closed (enquiries.enquiries.id); reopening that enquiry removes the purchase.
+  enquiryId: text("enquiry_id"),
+  value: bigint("value", { mode: "number" }).notNull(),
+  // org.categories ids, at least one.
+  categories: text("categories").array().notNull(),
+  source: text("source").notNull(), // "ENQUIRY" | "WALK_IN" | "UPLOAD"
+  soldBy: integer("sold_by").references(() => users.id),
+  boughtAt: timestamp("bought_at", { withTimezone: true, mode: "string" }).notNull(),
+  // An uploaded row's fingerprint, so uploading the same file twice adds nothing the second time.
+  importKey: text("import_key"),
+  createdBy: integer("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, table => [
+  uniqueIndex("uq_purchases_enquiry").on(table.enquiryId),
+  uniqueIndex("uq_purchases_import").on(table.centerId, table.importKey),
+  index("idx_purchases_center").on(table.centerId, table.boughtAt),
+  index("idx_purchases_customer").on(table.customerId),
+  index("idx_purchases_sold_by").on(table.soldBy),
+  check("ck_purchases_value", sql`${table.value} > 0`),
+  check("ck_purchases_source", sql`${table.source} in ('ENQUIRY', 'WALK_IN', 'UPLOAD')`),
+  check("ck_purchases_categories", sql`cardinality(${table.categories}) > 0`),
+]);
+
+/**
+ * Customer lists in Meta, per center: one per value tier ("TIER"), and one with every recent buyer and their spend
+ * ("VALUE", Meta's value-based audience). Switched on by administrators; kept in step by the daily job.
+ */
+export const metaLists = salesSchema.table("meta_lists", {
+  id: text("id").primaryKey(),
+  centerId: text("center_id").notNull().references(() => centers.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(), // "TIER" | "VALUE"
+  // Empty once the tier is deleted: the job then empties the list in Meta and removes this row.
+  tierId: text("tier_id").references(() => valueTiers.id, { onDelete: "set null" }),
+  enabled: boolean("enabled").notNull().default(false),
+  metaId: text("meta_id"),
+  sent: integer("sent").notNull().default(0),
+  syncedAt: timestamp("synced_at", { withTimezone: true, mode: "string" }),
+  attemptedAt: timestamp("attempted_at", { withTimezone: true, mode: "string" }),
+  failed: boolean("failed").notNull().default(false),
+  note: text("note"),
+  claimedAt: timestamp("claimed_at", { withTimezone: true, mode: "string" }),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, table => [
+  uniqueIndex("uq_meta_lists_tier").on(table.centerId, table.tierId).where(sql`${table.kind} = 'TIER' and ${table.tierId} is not null`),
+  uniqueIndex("uq_meta_lists_value").on(table.centerId).where(sql`${table.kind} = 'VALUE'`),
+  check("ck_meta_lists_kind", sql`${table.kind} in ('TIER', 'VALUE')`),
+]);
+
+/** Who is in each list in Meta now (scrambled phone only), so each update sends only the changes. */
+export const metaListMembers = salesSchema.table("meta_list_members", {
+  listId: text("list_id").notNull().references(() => metaLists.id, { onDelete: "cascade" }),
+  phoneHash: text("phone_hash").notNull(),
+  value: bigint("value", { mode: "number" }),
+}, table => [primaryKey({ columns: [table.listId, table.phoneHash] })]);

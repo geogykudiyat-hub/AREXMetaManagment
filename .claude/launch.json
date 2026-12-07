@@ -1,0 +1,33 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "arex",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "start"
+      ],
+      "port": 3000
+    },
+    {
+      "name": "arex-dev",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "next",
+        "dev",
+        "-p",
+        "3010"
+      ],
+      "port": 3010
+    },
+    {
+      "name": "meta-stand-in",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "scripts/meta-stand-in.mjs"
+      ],
+      "port": 4010
+    }
+  ]
+}
