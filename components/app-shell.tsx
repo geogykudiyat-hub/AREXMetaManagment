@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Building2, ChartColumn, Inbox, LogOut, Megaphone, PhoneCall, Users, Workflow, UsersRound } from "lucide-react";
+import { Building2, ChartColumn, House, Inbox, LayoutDashboard, LogOut, Megaphone, PhoneCall, Users, Workflow, UsersRound } from "lucide-react";
 import { BrandMark } from "@/components/brand-logo";
 import { AlertBell } from "@/components/alert-bell";
 import { ViewCrumb } from "@/components/view-chooser";
@@ -18,8 +18,11 @@ import { cn } from "@/lib/utils";
 type Page = { href: string; label: string; icon: typeof Inbox; admin?: boolean };
 type Section = { key: string; label: string; icon: typeof Inbox; pages: Page[]; admin?: boolean; managers?: boolean };
 const sections: Section[] = [
+  { key: "home", label: "Home", icon: House, pages: [
+    { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  ] },
   { key: "enquiries", label: "Enquiries", icon: Inbox, pages: [
-    { href: "/", label: "Call queue", icon: PhoneCall },
+    { href: "/calls", label: "Call queue", icon: PhoneCall },
     { href: "/report", label: "Report", icon: ChartColumn },
   ] },
   { key: "customers", label: "Customers", icon: Users, pages: [
@@ -47,7 +50,13 @@ const pageFor = (path: string) => sections.flatMap(s => s.pages).filter(p => wit
 
 /** [kind, enquiry number, owner id, enquiry id], as enquiries.enq_pulse lists them. */
 export type Alert = [string, number, string, string];
-type Pulse = { rev?: string; alerts: Alert[]; clear: (alerts: Alert[]) => void; user: SessionUser; staff: Map<string, string> };
+/**
+ * The pulse's counts (enquiries.enq_pulse): an administrator's are everyone's in their view, everyone else's their own.
+ * todo: to call today; mine: of those, the person's own; over: overdue; wait: waiting; won: sold in 7 days; contacts:
+ * the person's numbers not yet saved to their phone.
+ */
+export type PulseCounts = { todo: number; mine: number; over: number; open: number; wait: number; won: number; contacts: number };
+type Pulse = { rev?: string; alerts: Alert[]; counts?: PulseCounts; clear: (alerts: Alert[]) => void; user: SessionUser; staff: Map<string, string> };
 const PulseContext = createContext<Pulse | null>(null);
 export function usePulse() {
   const pulse = useContext(PulseContext);
@@ -60,6 +69,7 @@ const pulseEveryMs = 30_000;
 function useAppPulse(user: SessionUser) {
   const [rev, setRev] = useState<string | undefined>(undefined);
   const [alerts, setAlerts] = useState<Alert[]>([]);
+  const [counts, setCounts] = useState<PulseCounts | undefined>(undefined);
   const last = useRef<string | undefined>(undefined);
   // An administrator watches everyone's enquiries (and the team alerts); a member only their own (the server sees to it).
   const owner = user.role === "admin" ? undefined : String(user.id);
@@ -68,9 +78,11 @@ function useAppPulse(user: SessionUser) {
     const tick = async () => {
       if (document.visibilityState !== "visible") return;
       try {
-        const pulse = await enq<{ same?: boolean; rev?: string; alerts?: Alert[] }>("enq_pulse", { owner, rev: last.current });
+        const pulse = await enq<{ same?: boolean; rev?: string; alerts?: Alert[] } & Partial<PulseCounts>>("enq_pulse", { owner, rev: last.current });
         if (!live || pulse.same) return;
         last.current = pulse.rev; setRev(pulse.rev); setAlerts(pulse.alerts ?? []);
+        const n = (v: unknown) => Number(v) || 0;
+        setCounts({ todo: n(pulse.todo), mine: n(pulse.mine), over: n(pulse.over), open: n(pulse.open), wait: n(pulse.wait), won: n(pulse.won), contacts: n(pulse.contacts) });
       } catch { /* the next tick tries again */ }
     };
     void tick();
@@ -86,7 +98,7 @@ function useAppPulse(user: SessionUser) {
     // Saved on the server, so the alert stays cleared on this person's other devices too.
     void enq("enq_alert_clear", { items: gone.map(a => [a[0], a[3]]) }).catch(() => { last.current = undefined; });
   }, []);
-  return { rev, alerts, clear };
+  return { rev, alerts, counts, clear };
 }
 
 /* ---------------------------------------------------------------- the frame */

@@ -7,7 +7,7 @@ import { enquiryNo } from "@/components/enquiries/shared";
 import { cn } from "@/lib/utils";
 
 /** What each kind of alert says, and its colour. Team alerts are about someone else's enquiry. */
-const kinds: Record<string, { label: string; dot: string; team?: boolean }> = {
+export const alertKinds: Record<string, { label: string; dot: string; team?: boolean }> = {
   new: { label: "New enquiry, not replied yet", dot: "bg-rose-500" },
   loss: { label: "Ask why they didn't buy", dot: "bg-amber-500" },
   stock: { label: "Back in stock", dot: "bg-emerald-500" },
@@ -25,6 +25,13 @@ export function AlertBell() {
   const router = useRouter();
   const path = usePathname();
 
+  // Other screens (the dashboard's "Needs you") can open the list.
+  useEffect(() => {
+    const onAsk = () => setOpen(true);
+    window.addEventListener("open-alerts", onAsk);
+    return () => window.removeEventListener("open-alerts", onAsk);
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
@@ -36,8 +43,8 @@ export function AlertBell() {
   const go = (alert: Alert) => {
     setOpen(false);
     // On the call queue already, it opens the enquiry itself; from anywhere else, go there first.
-    if (path === "/") window.dispatchEvent(new CustomEvent("open-enquiry", { detail: alert[3] }));
-    else { requestEnquiry(alert[3]); router.push("/"); }
+    if (path === "/calls") window.dispatchEvent(new CustomEvent("open-enquiry", { detail: alert[3] }));
+    else { requestEnquiry(alert[3]); router.push("/calls"); }
   };
   const count = alerts.length;
 
@@ -67,7 +74,7 @@ export function AlertBell() {
           : <ul className="divide-y">
             {alerts.map(alert => {
               const [kind, no, owner, id] = alert;
-              const k = kinds[kind] ?? { label: kind, dot: "bg-slate-400" };
+              const k = alertKinds[kind] ?? { label: kind, dot: "bg-slate-400" };
               return <li key={`${kind}|${id}`} className="flex items-center gap-1 pr-2">
                 <button type="button" onClick={() => go(alert)} className="flex min-h-16 min-w-0 flex-1 items-start gap-3 px-4 py-3 text-left hover:bg-brand-softer focus-visible:bg-brand-softer focus-visible:outline-none">
                   <span className={cn("mt-1.5 size-2.5 shrink-0 rounded-full", k.dot)} aria-hidden />

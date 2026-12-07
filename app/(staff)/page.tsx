@@ -1,7 +1,7 @@
 "use client";
-import { EnquiriesScreen } from "@/components/enquiries/enquiries-screen";
+import { DashboardScreen } from "@/components/dashboard/dashboard-screen";
 
-/** Enquiries → Call queue. */
-export default function CallQueuePage() {
-  return <EnquiriesScreen />;
+/** Home: the dashboard every signed-in person lands on. */
+export default function HomePage() {
+  return <DashboardScreen />;
 }
