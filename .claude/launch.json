@@ -28,6 +28,17 @@
         "scripts/meta-stand-in.mjs"
       ],
       "port": 4010
+    },
+    {
+      "name": "arex-prod",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "next",
+        "start",
+        "-p",
+        "3012"
+      ],
+      "port": 3012
     }
   ]
 }

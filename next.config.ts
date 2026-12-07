@@ -27,7 +27,13 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  async headers() { return [{ source: "/:path*", headers: securityHeaders }]; },
+  async headers() {
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // The service worker is checked for updates on every visit, so a new version reaches phones at once.
+      { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }, { key: "Service-Worker-Allowed", value: "/" }] },
+    ];
+  },
 };
 
 export default nextConfig;

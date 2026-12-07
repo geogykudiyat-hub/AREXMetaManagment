@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#004aad">
+<meta name="robots" content="noindex">
+<title>AREX · Offline</title>
+<!-- Shown by the service worker (sw.js) when a page can't load. Everything is in this one small file. -->
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #fffefa; color: #0f2557; }
+  main { width: 100%; max-width: 380px; text-align: center; }
+  img { width: 88px; height: 88px; border-radius: 22px; box-shadow: 0 1px 3px rgb(15 37 87 / .15); }
+  h1 { margin: 20px 0 6px; font-size: 22px; }
+  p { margin: 0; color: #475569; }
+  button { margin-top: 24px; min-height: 48px; padding: 0 28px; border: 0; border-radius: 14px; background: #004aad; color: #fff; font: 600 16px system-ui, sans-serif; cursor: pointer; }
+  button:focus-visible { outline: 3px solid #93b4e8; outline-offset: 2px; }
+  @media (prefers-color-scheme: dark) { body { background: #0a1224; color: #e8eefb; } p { color: #a7b4cc; } }
+</style>
+</head>
+<body>
+<main>
+  <img src="/icons/icon-192.png" alt="AREX">
+  <h1>You're offline</h1>
+  <p>AREX needs the internet to show enquiries and customers. It opens again by itself once you're connected.</p>
+  <button type="button" onclick="location.reload()">Try again</button>
+</main>
+<script>addEventListener("online", function () { location.reload(); });</script>
+</body>
+</html>

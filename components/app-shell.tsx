@@ -6,6 +6,7 @@ import { Building2, ChartColumn, Inbox, LogOut, Megaphone, PhoneCall, Users, Wor
 import { BrandMark } from "@/components/brand-logo";
 import { AlertBell } from "@/components/alert-bell";
 import { ViewCrumb } from "@/components/view-chooser";
+import { InstallBanner, InstallButton } from "@/components/pwa";
 import { signOut, type SessionUser } from "@/components/use-session";
 import { enq, useStaff } from "@/components/enquiries/shared";
 import { logoUrl, useOrg } from "@/components/org/shared";
@@ -135,6 +136,7 @@ export function AppShell({ user, children, onChooseView }: { user: SessionUser; 
         </nav>
         <div className="border-t p-3">
           <p className="truncate px-3 text-sm font-medium">{user.fullName}</p>
+          <InstallButton variant="sidebar" />
           <button type="button" onClick={() => void signOut()} className="mt-1 flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm text-slate-600 hover:bg-slate-100"><LogOut className="size-4" aria-hidden />Sign out</button>
         </div>
       </aside>
@@ -146,6 +148,7 @@ export function AppShell({ user, children, onChooseView }: { user: SessionUser; 
             className={cn("flex w-16 flex-col items-center gap-1 rounded-xl py-2 text-[11px] font-medium text-slate-600 hover:bg-brand-softer", section.key === s.key && "bg-brand-soft text-brand-text")}>
             <s.icon className="size-5" aria-hidden />{s.label}</Link>)}
         </nav>
+        <InstallButton variant="rail" />
         <button type="button" onClick={() => void signOut()} aria-label="Sign out" title="Sign out" className="flex size-12 items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100"><LogOut className="size-5" aria-hidden /></button>
       </aside>
 
@@ -155,6 +158,7 @@ export function AppShell({ user, children, onChooseView }: { user: SessionUser; 
           <div className="flex h-14 items-center justify-between gap-3 px-4 pt-[env(safe-area-inset-top)] sm:px-6">
             <h1 className="truncate text-lg font-semibold"><span className="md:hidden">{section.label}</span><span className="hidden md:inline lg:hidden">{section.label}</span><span className="hidden lg:inline">{page?.label ?? section.label}</span></h1>
             <div className="flex items-center gap-1">
+              <span className="md:hidden"><InstallButton variant="icon" /></span>
               <AlertBell />
               <button type="button" onClick={() => void signOut()} aria-label="Sign out" title="Sign out" className="flex size-11 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 md:hidden"><LogOut className="size-5" aria-hidden /></button>
             </div>
@@ -171,6 +175,8 @@ export function AppShell({ user, children, onChooseView }: { user: SessionUser; 
 
         <div className={cn("flex-1", bottomTabs && "pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0")}>{children}</div>
       </div>
+
+      <InstallBanner aboveTabs={bottomTabs} />
 
       {/* Phone: the two menus at the bottom */}
       {bottomTabs && <nav aria-label="Menu" className="fixed inset-x-0 bottom-0 z-40 flex border-t bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
