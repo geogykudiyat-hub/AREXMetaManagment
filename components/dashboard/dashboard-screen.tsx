@@ -10,7 +10,9 @@ import { Button } from "@/components/ui/button";
 import { NewEnquiry } from "@/components/enquiries/new-enquiry";
 import { enquiryNo } from "@/components/enquiries/shared";
 import { cn } from "@/lib/utils";
-import type { NextCall, Today, Week } from "@/lib/dashboard";
+import { LogoTile } from "@/components/brand-logo";
+import { logoUrl, useOrg } from "@/components/org/shared";
+import type { NextCall, Today, Week, YourCenter } from "@/lib/dashboard";
 
 /**
  * Home, design option A ("Today first"): the next call, today's counts, what needs the person, and their team; below,
@@ -48,6 +50,8 @@ export function DashboardScreen() {
       <Button size="lg" className="rounded-full bg-brand hover:bg-brand/90" onClick={() => setAdding(true)}><Plus />New enquiry</Button>
     </div>
 
+    {!admin && <YourCenters counts={today?.centers} />}
+
     <NextCallCard next={today?.next} loading={!today && !failed} onOpen={openEnquiry} />
 
     <Tiles admin={admin} counts={counts} />
@@ -64,6 +68,41 @@ export function DashboardScreen() {
     {adding && <NewEnquiry user={user} staff={staff} onClose={() => setAdding(false)}
       onCreated={id => { setAdding(false); toast.success("Enquiry added"); openEnquiry(id); }} onOpen={id => { setAdding(false); openEnquiry(id); }} />}
   </div>;
+}
+
+/* ---------------------------------------------------------------- your centers (staff) */
+
+/**
+ * Managers and sales staff: the centers they can reach, their role at each, and what is due there (a manager counts the
+ * whole center, sales staff their own enquiries). Names and logos come from the org data the app already has; the
+ * numbers ride along with "today", so this costs no request of its own.
+ */
+function YourCenters({ counts }: { counts?: YourCenter[] | null }) {
+  const org = useOrg();
+  const centers = org?.centers ?? [];
+  if (!centers.length) return null;
+  const n = (id: string) => counts?.find(c => c[0] === id);
+  return <section aria-labelledby="your-centers">
+    <p id="your-centers" className="mb-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">{centers.length === 1 ? "Your center" : "Your centers"}</p>
+    <ul className={cn("grid gap-3", centers.length > 1 && "sm:grid-cols-2 lg:grid-cols-3")}>
+      {centers.map(c => {
+        const row = n(c.id);
+        return <li key={c.id} className="flex items-center gap-3 rounded-2xl border bg-surface p-3 sm:p-4">
+          <LogoTile src={c.logoHash ? logoUrl(c.logoHash, c.id) : null} size={40} label={c.code} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-semibold">{c.name}</p>
+            <p className="text-sm text-slate-500">{c.role === "manager" ? "Manager" : "Sales"}</p>
+          </div>
+          <div className="shrink-0 text-right text-sm" aria-live="polite">
+            {!row ? <div className="h-9 w-16 animate-pulse rounded bg-slate-100" /> : <>
+              <p><b className="text-lg tabular-nums">{row[1]}</b> <span className="text-slate-500">to call</span></p>
+              <p className={row[2] ? "font-medium text-rose-700" : "text-emerald-700"}>{row[2] ? `${row[2]} overdue` : "On track"}</p>
+            </>}
+          </div>
+        </li>;
+      })}
+    </ul>
+  </section>;
 }
 
 /* ---------------------------------------------------------------- the next call */

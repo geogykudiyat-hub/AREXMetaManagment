@@ -127,6 +127,8 @@ export const centers = orgSchema.table("centers", {
   logo: bytea("logo"),
   logoType: text("logo_type"),
   logoHash: text("logo_hash"),
+  // The colour theme its manager chose (lib/themes.ts). Everyone working at the center sees the app in it.
+  theme: text("theme").notNull().default("navy"),
   // Deleted: also closed (active = false), hidden everywhere, restorable for 30 days. The row stays so past sales keep it.
   deletedAt: text("deleted_at"),
 }, table => [uniqueIndex("uq_centers_code").on(table.institutionId, sql`lower(${table.code})`).where(sql`${table.deletedAt} is null`)]);

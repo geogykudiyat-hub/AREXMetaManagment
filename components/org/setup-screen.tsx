@@ -54,7 +54,6 @@ export function SetupScreen() {
         const list = centersOf(inst.id);
         return <section key={inst.id} aria-labelledby={`inst-${inst.id}`} className="rounded-2xl border bg-surface p-4 sm:p-5">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-sm font-bold text-brand-text" aria-hidden>{(inst.shortName || inst.name).slice(0, 2).toUpperCase()}</span>
             <div className="min-w-0 flex-1 basis-56">
               <h3 id={`inst-${inst.id}`} className="truncate text-lg font-bold">{inst.name}</h3>
               <p className="text-sm text-slate-500">{list.length} {list.length === 1 ? "center" : "centers"}{inst.phone && ` · ${inst.phone}`}</p>
@@ -142,7 +141,6 @@ function InstitutionSheet({ institution: i, onClose }: { institution: Institutio
       try { await orgSave({ action: "institution", id: i.id, ...v }); toast.success("Saved"); onClose(); } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }
     }}>
       <label className="grid gap-1.5 text-sm font-medium">Name<Input required autoFocus maxLength={80} value={v.name} onChange={set("name")} placeholder="AREX Kids" className={field} /></label>
-      <label className="grid gap-1.5 text-sm font-medium">Short name <span className="text-xs font-normal text-slate-500">Optional, shown where space is tight</span><Input maxLength={30} value={v.shortName} onChange={set("shortName")} placeholder="AREX" className={field} /></label>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="grid gap-1.5 text-sm font-medium">Phone<Input type="tel" inputMode="tel" maxLength={20} value={v.phone} onChange={set("phone")} placeholder="98765 43210" className={field} /></label>
         <label className="grid gap-1.5 text-sm font-medium">E-mail<Input type="email" maxLength={120} value={v.email} onChange={set("email")} placeholder="hello@arex.in" className={field} /></label>

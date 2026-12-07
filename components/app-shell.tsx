@@ -2,16 +2,16 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Building2, ChartColumn, House, Inbox, LayoutDashboard, LogOut, Megaphone, PhoneCall, Users, Workflow, UsersRound } from "lucide-react";
-import { BrandMark } from "@/components/brand-logo";
+import { Building2, ChartColumn, House, Inbox, LayoutDashboard, LayoutGrid, LogOut, Megaphone, PhoneCall, Users, Workflow, UsersRound } from "lucide-react";
+import { Lockup } from "@/components/brand-logo";
 import { AlertBell } from "@/components/alert-bell";
 import { UpdateButton } from "@/components/app-update";
-import { ViewCrumb } from "@/components/view-chooser";
+import { CenterSwitcher } from "@/components/view-chooser";
+import { applyTheme } from "@/components/theme";
 import { InstallBanner, InstallButton } from "@/components/pwa";
 import { signOut, type SessionUser } from "@/components/use-session";
 import { enq, useStaff } from "@/components/enquiries/shared";
 import { logoUrl, useOrg } from "@/components/org/shared";
-import { siteName } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 /* ---------------------------------------------------------------- the menus */
@@ -117,16 +117,26 @@ export function AppShell({ user, children, onChooseView }: { user: SessionUser; 
   // Settings and Meta ads are for administrators and center managers; pages marked admin for administrators only.
   const mine = sections.filter(s => s.managers ? admin || Boolean(org?.me.manages) : !s.admin || admin)
     .map(s => ({ ...s, pages: s.pages.filter(p => !p.admin || admin) }));
-  const brandName = org?.institution ? org.institution.shortName || org.institution.name : siteName;
-  // Staff see their center's logo (the first of their centers that has one); administrators the app's, or the logo of
-  // the one center they chose.
-  const logoCenter = admin ? (user.view?.centerId ? org?.centers.find(c => c.id === user.view?.centerId && c.logoHash) : undefined) : org?.centers.find(c => c.logoHash);
-  // The breadcrumb (administrators): "DSA Global › All centers", or "All institutions".
-  const viewCenter = user.view?.centerId ? org?.centers.find(c => c.id === user.view?.centerId) : undefined;
-  const crumb = !onChooseView || !user.view ? null : !user.view.institutionId
-    ? { institution: "All institutions", center: "All centers" }
-    : { institution: org?.institution ? org.institution.shortName || org.institution.name : "…", center: user.view.centerId ? viewCenter?.name ?? "…" : "All centers" };
-  const brandLogo = logoCenter?.logoHash ? logoUrl(logoCenter.logoHash, logoCenter.id) : undefined;
+  // The center whose logo and theme the app wears: an administrator's chosen center (none when they chose a whole
+  // institution or everything); for staff the first of their centers with a logo, else their first.
+  const viewCenter = admin && user.view?.centerId ? org?.centers.find(c => c.id === user.view?.centerId) : undefined;
+  const homeCenter = admin ? viewCenter : org?.centers.find(c => c.logoHash) ?? org?.centers[0];
+  const brandLogo = homeCenter?.logoHash ? logoUrl(homeCenter.logoHash, homeCenter.id) : undefined;
+  const theme = homeCenter?.theme ?? "navy";
+  // Applied once the org data is here (until then the theme remembered from last time stays); Center settings → Theme
+  // previews others and asks for this one back when it closes.
+  useEffect(() => {
+    if (!org) return;
+    applyTheme(theme);
+    const restore = () => applyTheme(theme);
+    window.addEventListener("theme-restore", restore);
+    return () => window.removeEventListener("theme-restore", restore);
+  }, [org, theme]);
+  // Administrators: the switcher's label, "Calicut", "All Sunrise centers" or "All institutions".
+  const view = admin && onChooseView ? user.view : undefined;
+  const switchLabel = !view ? "" : !view.institutionId ? "All institutions" : view.centerId ? viewCenter?.name ?? "…" : `All ${org?.institution?.name ?? "…"} centers`;
+  const switcher = (className?: string) => view && <CenterSwitcher view={view} label={switchLabel} onAdminHome={onChooseView!} className={className} />;
+  const lockup = (size: number) => <Lockup logo={brandLogo} name={homeCenter?.name} size={size} />;
   const section = mine.find(s => s.key === sectionFor(path).key) ?? sectionFor(path);
   const page = pageFor(path);
   const bottomTabs = mine.length > 1;
@@ -135,8 +145,8 @@ export function AppShell({ user, children, onChooseView }: { user: SessionUser; 
     <div className="flex min-h-dvh bg-background">
       {/* Laptop: sidebar */}
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r bg-surface lg:flex" aria-label="Menu">
-        <div className="px-5 py-4"><BrandMark name={brandName} logo={brandLogo} size={28} />
-          {crumb && <ViewCrumb {...crumb} onClick={onChooseView!} stacked className="mt-3" />}</div>
+        <div className="px-5 py-4">{lockup(40)}
+          {switcher("mt-3")}</div>
         <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-2">
           {mine.map(s => <div key={s.key}>
             <p className="px-3 text-xs font-semibold tracking-wide text-slate-500 uppercase">{s.label}</p>
@@ -169,16 +179,20 @@ export function AppShell({ user, children, onChooseView }: { user: SessionUser; 
         {/* Above the bottom tabs (z-40), so the alerts sheet inside it covers them. */}
         <header className="sticky top-0 z-50 border-b bg-surface lg:border-b-0 lg:bg-background">
           <div className="flex h-14 items-center justify-between gap-3 px-4 pt-[env(safe-area-inset-top)] sm:px-6">
-            <h1 className="truncate text-lg font-semibold"><span className="md:hidden">{section.label}</span><span className="hidden md:inline lg:hidden">{section.label}</span><span className="hidden lg:inline">{page?.label ?? section.label}</span></h1>
-            <div className="flex items-center gap-1">
+            {/* Phones and tablets: AREX × the center's logo (the menus name the section). Laptops: the page's name, as the
+                sidebar carries the logos. */}
+            <div className="min-w-0 lg:hidden">{lockup(38)}</div>
+            <h1 className="hidden truncate text-lg font-semibold lg:block">{page?.label ?? section.label}</h1>
+            <div className="flex shrink-0 items-center gap-1">
               <span className="md:hidden"><InstallButton variant="icon" /></span>
               <UpdateButton />
+              {view && <button type="button" onClick={onChooseView} aria-label="Admin home" title="Admin home" className="flex size-11 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100"><LayoutGrid className="size-5" aria-hidden /></button>}
               <AlertBell />
               <button type="button" onClick={() => void signOut()} aria-label="Sign out" title="Sign out" className="flex size-11 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 md:hidden"><LogOut className="size-5" aria-hidden /></button>
             </div>
           </div>
-          {/* Phone and tablet: where the administrator is, under the title */}
-          {crumb && <div className="px-4 pb-1 sm:px-6 lg:hidden"><ViewCrumb {...crumb} onClick={onChooseView!} /></div>}
+          {/* Phone and tablet: the administrator's center switcher, under the logos */}
+          {view && <div className="px-4 pb-1 sm:px-6 lg:hidden">{switcher()}</div>}
           {/* Phone and tablet: this menu's pages as tabs */}
           <nav aria-label={section.label} className="flex gap-1 px-4 sm:px-6 lg:hidden">
             {section.pages.map(p => <Link key={p.href} href={p.href} aria-current={page === p ? "page" : undefined}

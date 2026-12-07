@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { applyTheme } from "@/components/theme";
 
 /** An administrator's chosen institution and center (null institution: all). Only administrators have one. */
 export type AdminView = { chosen: boolean; institutionId: string | null; centerId: string | null };
@@ -63,6 +64,8 @@ export const sessionChanged = () => window.dispatchEvent(new Event("app-session"
 
 export async function signOut() {
   signingOut = true;
+  // The next person to sign in on this device starts in the AREX colours, not this person's center's.
+  applyTheme(null);
   await fetch("/api/session", { method: "DELETE" }).catch(() => undefined);
   sessionChanged();
 }

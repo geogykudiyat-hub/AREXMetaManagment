@@ -2,6 +2,7 @@ import { z } from "zod";
 import { centerMeta, setMetaList, syncCenterNow } from "@/lib/meta-lists";
 import { centerDetail, orgOverview, orgUpdate } from "@/lib/org";
 import { apiError, userFor } from "@/lib/session";
+import { themeKeys } from "@/lib/themes";
 
 // Institution, centers, staff and value tiers. What each person may see and change is decided in lib/org.ts.
 const noStore = { headers: { "Cache-Control": "no-store" } };
@@ -31,6 +32,7 @@ const change = z.discriminatedUnion("action", [
   z.object({ action: z.literal("institution_setup"), institution: z.object(institutionFields), ...newCenter }),
   z.object({ action: z.literal("center_setup"), institutionId, ...newCenter }),
   z.object({ action: z.literal("logo"), centerId, data: logo }),
+  z.object({ action: z.literal("theme"), centerId, theme: z.enum(themeKeys) }),
   z.object({ action: z.literal("categories"), centerId, items: z.array(z.object({ id: z.string().uuid().optional(), name: name("category's name", 40), active: z.boolean() })).max(100) }),
   centerFields.extend({ action: z.literal("center"), id: centerId, active: z.boolean() }),
   z.object({ action: z.literal("delete"), kind: z.enum(["center", "institution"]), id: z.string().uuid(), confirm: z.string().max(120) }),

@@ -2,6 +2,7 @@ import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { categories, centers, institutions, staffCenters, users, valueTiers } from "@/db/schema";
 import { hashPassword } from "@/lib/passwords";
+import { isTheme, type ThemeKey } from "@/lib/themes";
 import { AppError, type SignedInUser } from "@/lib/session";
 
 /**
@@ -95,11 +96,11 @@ export async function enquiryCenter(user: SignedInUser, asked: unknown) {
   return center.id;
 }
 
-/** The choose page: every institution with its centers. Names only, administrators only. */
+/** Admin home and the switcher: every institution with its centers. Names only, administrators only. */
 export async function viewChoices(user: SignedInUser) {
   if (user.role !== "admin") throw new AppError("Only an administrator can do this.", 403);
   const db = getDb();
-  const list = await db.select({ id: institutions.id, name: institutions.name, shortName: institutions.shortName }).from(institutions)
+  const list = await db.select({ id: institutions.id, name: institutions.name }).from(institutions)
     .where(isNull(institutions.deletedAt)).orderBy(institutions.name);
   const centerRows = await db.select({ id: centers.id, institutionId: centers.institutionId, name: centers.name, city: centers.city, active: centers.active, logoHash: centers.logoHash })
     .from(centers).where(isNull(centers.deletedAt)).orderBy(sql`${centers.active} desc`, centers.name);
@@ -169,7 +170,7 @@ export async function orgOverview(user: SignedInUser) {
   let centerRows: Row[] = [];
   if (visible === null || visible.length) {
     const result = await db.execute(sql`
-      select c.id, c.institution_id "institutionId", c.name, c.code, c.city, c.active, c.logo_hash "logoHash",
+      select c.id, c.institution_id "institutionId", c.name, c.code, c.city, c.active, c.logo_hash "logoHash", c.theme,
         (select s.store_id from meta_ads.center_accounts s where s.center_id = c.id) "metaStore",
         (select count(*)::int from org.staff_centers s join accounts.users u on u.id = s.user_id where s.center_id = c.id and u.active) staff,
         (select count(*)::int from org.staff_centers s join accounts.users u on u.id = s.user_id where s.center_id = c.id and u.active and s.role = 'manager') managers,
@@ -182,7 +183,7 @@ export async function orgOverview(user: SignedInUser) {
   // Sales staff see only each center's name and code; counts are for those who manage it.
   const shownCenters = centerRows.map(c => {
     const role = access.admin ? "admin" : access.centers.get(String(c.id));
-    if (role === "sales") return { id: c.id, institutionId: c.institutionId, name: c.name, code: c.code, logoHash: c.logoHash, role };
+    if (role === "sales") return { id: c.id, institutionId: c.institutionId, name: c.name, code: c.code, logoHash: c.logoHash, theme: c.theme, role };
     // Which ad account a center uses is for administrators.
     const shown: Row = { ...c, role };
     if (!access.admin) delete shown.metaStore;
@@ -209,7 +210,7 @@ export async function centerDetail(user: SignedInUser, centerId: string) {
   const access = await accessFor(user);
   await needManagedCenter(access, centerId);
   const db = getDb();
-  const [center] = await db.select({ id: centers.id, institutionId: centers.institutionId, name: centers.name, code: centers.code, city: centers.city, address: centers.address, phone: centers.phone, active: centers.active, logoHash: centers.logoHash })
+  const [center] = await db.select({ id: centers.id, institutionId: centers.institutionId, name: centers.name, code: centers.code, city: centers.city, address: centers.address, phone: centers.phone, active: centers.active, logoHash: centers.logoHash, theme: centers.theme })
     .from(centers).where(eq(centers.id, centerId)).limit(1);
   const categoryRows = await db.select({ id: categories.id, name: categories.name, active: categories.active }).from(categories)
     .where(eq(categories.centerId, centerId)).orderBy(categories.position, categories.name);
@@ -252,6 +253,7 @@ export type OrgChange =
   | ({ action: "institution_setup"; institution: InstitutionFields } & NewCenter)
   | ({ action: "center_setup"; institutionId: string } & NewCenter)
   | { action: "logo"; centerId: string; data: string | null }
+  | { action: "theme"; centerId: string; theme: ThemeKey }
   | { action: "categories"; centerId: string; items: CategoryItem[] }
   | ({ action: "center"; id: string; active: boolean } & CenterFields)
   | { action: "delete"; kind: "center" | "institution"; id: string; confirm: string }
@@ -299,6 +301,13 @@ export async function orgUpdate(user: SignedInUser, change: OrgChange): Promise<
       const centerId = await needManagedCenter(access, change.centerId);
       const logo = await checkedLogo(change.data);
       await db.update(centers).set({ logo: logo?.bytes ?? null, logoType: logo?.type ?? null, logoHash: logo?.hash ?? null }).where(eq(centers.id, centerId));
+      return {};
+    }
+    case "theme": {
+      // The center's manager or an administrator. Only a listed theme is saved (the database checks it too).
+      const centerId = await needManagedCenter(access, change.centerId);
+      if (!isTheme(change.theme)) throw new AppError("Choose one of the themes.", 400);
+      await db.update(centers).set({ theme: change.theme }).where(eq(centers.id, centerId));
       return {};
     }
     case "categories": {

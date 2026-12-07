@@ -78,6 +78,19 @@
   color-scheme: light;
 }
 
+/*
+  Center colour themes (lib/themes.ts; chosen in Center settings → Theme). The app frame puts data-theme on <body>;
+  navy (the AREX look above) sets nothing. Only the brand colours change: every screen already uses them. Names that
+  point at the brand colours are declared again, as a var() is worked out where it is declared.
+*/
+[data-theme="teal"] { --brand: #0f766e; --brand-strong: #0b5d57; --brand-text: #0f6b64; --brand-soft: #d9f1ed; --brand-softer: #eff9f7; --brand-line: #b5e0d9; --plum: #0d3b38; --ink: #0d3b38; --primary: var(--brand); --ring: var(--brand); --secondary: var(--brand-soft); --accent: var(--brand-soft); --secondary-foreground: var(--plum); --accent-foreground: var(--plum); --sidebar: var(--plum); --sidebar-primary-foreground: var(--plum); }
+[data-theme="emerald"] { --brand: #047857; --brand-strong: #065f46; --brand-text: #047857; --brand-soft: #d6f2e6; --brand-softer: #eefaf4; --brand-line: #b0e2cb; --plum: #053b2c; --ink: #053b2c; --primary: var(--brand); --ring: var(--brand); --secondary: var(--brand-soft); --accent: var(--brand-soft); --secondary-foreground: var(--plum); --accent-foreground: var(--plum); --sidebar: var(--plum); --sidebar-primary-foreground: var(--plum); }
+[data-theme="plum"] { --brand: #6b2c91; --brand-strong: #57217a; --brand-text: #6b2c91; --brand-soft: #f1e6f8; --brand-softer: #f8f2fc; --brand-line: #dcc4ec; --plum: #3b1552; --ink: #3b1552; --primary: var(--brand); --ring: var(--brand); --secondary: var(--brand-soft); --accent: var(--brand-soft); --secondary-foreground: var(--plum); --accent-foreground: var(--plum); --sidebar: var(--plum); --sidebar-primary-foreground: var(--plum); }
+[data-theme="maroon"] { --brand: #9f1239; --brand-strong: #881337; --brand-text: #9f1239; --brand-soft: #fbe4ea; --brand-softer: #fdf2f5; --brand-line: #f3c2cf; --plum: #4c0519; --ink: #4c0519; --primary: var(--brand); --ring: var(--brand); --secondary: var(--brand-soft); --accent: var(--brand-soft); --secondary-foreground: var(--plum); --accent-foreground: var(--plum); --sidebar: var(--plum); --sidebar-primary-foreground: var(--plum); }
+[data-theme="saffron"] { --brand: #b45309; --brand-strong: #92400e; --brand-text: #92400e; --brand-soft: #fbefdc; --brand-softer: #fdf7ec; --brand-line: #f1d3a6; --plum: #451a03; --ink: #451a03; --primary: var(--brand); --ring: var(--brand); --secondary: var(--brand-soft); --accent: var(--brand-soft); --secondary-foreground: var(--plum); --accent-foreground: var(--plum); --sidebar: var(--plum); --sidebar-primary-foreground: var(--plum); }
+[data-theme="graphite"] { --brand: #334155; --brand-strong: #1e293b; --brand-text: #334155; --brand-soft: #e5e9ef; --brand-softer: #f3f5f8; --brand-line: #cbd3de; --plum: #0f172a; --ink: #0f172a; --primary: var(--brand); --ring: var(--brand); --secondary: var(--brand-soft); --accent: var(--brand-soft); --secondary-foreground: var(--plum); --accent-foreground: var(--plum); --sidebar: var(--plum); --sidebar-primary-foreground: var(--plum); }
+[data-theme="sky"] { --brand: #0369a1; --brand-strong: #075985; --brand-text: #0369a1; --brand-soft: #dff0fa; --brand-softer: #f0f8fd; --brand-line: #b9dcf1; --plum: #082f49; --ink: #082f49; --primary: var(--brand); --ring: var(--brand); --secondary: var(--brand-soft); --accent: var(--brand-soft); --secondary-foreground: var(--plum); --accent-foreground: var(--plum); --sidebar: var(--plum); --sidebar-primary-foreground: var(--plum); }
+
 @media (prefers-color-scheme: dark) {
   .theme-auto {
     --canvas: #0a1224;
@@ -173,6 +186,16 @@
     --color-stone-50: oklch(98.5% 0.001 106.423); --color-stone-100: oklch(97% 0.001 106.424); --color-stone-200: oklch(92.3% 0.003 48.717); --color-stone-300: oklch(86.9% 0.005 56.366); --color-stone-400: oklch(70.9% 0.01 56.259); --color-stone-500: oklch(55.3% 0.013 58.071); --color-stone-600: oklch(44.4% 0.011 73.639); --color-stone-700: oklch(37.4% 0.01 67.558); --color-stone-800: oklch(26.8% 0.007 34.298); --color-stone-900: oklch(21.6% 0.006 56.043); --color-stone-950: oklch(14.7% 0.004 49.25);
     color-scheme: light;
   }
+}
+
+@media (prefers-color-scheme: dark) {
+  .theme-auto[data-theme="teal"] { --brand: #0e7d74; --brand-strong: #0b6b63; --brand-text: #7dd8cc; --brand-soft: #123c3a; --brand-softer: #0f2b2c; --brand-line: #1f5a55; --primary: var(--brand); --ring: var(--brand); --secondary: var(--brand-soft); --accent: var(--brand-soft); }
+  .theme-auto[data-theme="emerald"] { --brand: #047857; --brand-strong: #065f46; --brand-text: #6ee7b7; --brand-soft: #10392d; --brand-softer: #0d2a22; --brand-line: #1d5c47; --primary: var(--brand); --ring: var(--brand); --secondary: var(--brand-soft); --accent: var(--brand-soft); }
+  .theme-auto[data-theme="plum"] { --brand: #8340b0; --brand-strong: #6b2c91; --brand-text: #d8b4f0; --brand-soft: #2f1a44; --brand-softer: #221335; --brand-line: #4c2c6b; --primary: var(--brand); --ring: var(--brand); --secondary: var(--brand-soft); --accent: var(--brand-soft); }
+  .theme-auto[data-theme="maroon"] { --brand: #be123c; --brand-strong: #9f1239; --brand-text: #fda4b8; --brand-soft: #43121f; --brand-softer: #2e0d17; --brand-line: #6b1d31; --primary: var(--brand); --ring: var(--brand); --secondary: var(--brand-soft); --accent: var(--brand-soft); }
+  .theme-auto[data-theme="saffron"] { --brand: #b45309; --brand-strong: #92400e; --brand-text: #fcd29a; --brand-soft: #3d2410; --brand-softer: #2a190b; --brand-line: #6b3f17; --primary: var(--brand); --ring: var(--brand); --secondary: var(--brand-soft); --accent: var(--brand-soft); }
+  .theme-auto[data-theme="graphite"] { --brand: #475569; --brand-strong: #334155; --brand-text: #cbd5e1; --brand-soft: #26303f; --brand-softer: #1b2330; --brand-line: #3b4757; --primary: var(--brand); --ring: var(--brand); --secondary: var(--brand-soft); --accent: var(--brand-soft); }
+  .theme-auto[data-theme="sky"] { --brand: #0369a1; --brand-strong: #075985; --brand-text: #7cc7f0; --brand-soft: #10344a; --brand-softer: #0c2536; --brand-line: #1c4d6b; --primary: var(--brand); --ring: var(--brand); --secondary: var(--brand-soft); --accent: var(--brand-soft); }
 }
 
 @theme inline {

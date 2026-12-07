@@ -121,7 +121,6 @@ export function SetupWizard({ org, institution, onClose }: { org: Org; instituti
           {done ? <Done password={done.password} manager={d.manager.name} centerId={done.centerId} centerName={centerName} onClose={onClose} /> : <>
           {kind === 0 && <Step title="Institution details" hint="Its name and how to reach it. Logos and categories belong to each center, next.">
             <label className="grid gap-1.5 text-sm font-medium">Name<Input autoFocus maxLength={80} value={d.institution.name} onChange={setIn("institution")("name")} placeholder="AREX Kids" className={field} /></label>
-            <label className="grid gap-1.5 text-sm font-medium">Short name <span className="text-xs font-normal text-slate-500">Optional, shown where space is tight</span><Input maxLength={30} value={d.institution.shortName} onChange={setIn("institution")("shortName")} placeholder="AREX" className={field} /></label>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="grid gap-1.5 text-sm font-medium">Phone<Input type="tel" inputMode="tel" maxLength={20} value={d.institution.phone} onChange={setIn("institution")("phone")} placeholder="98765 43210" className={field} /></label>
               <label className="grid gap-1.5 text-sm font-medium">E-mail<Input type="email" maxLength={120} value={d.institution.email} onChange={setIn("institution")("email")} placeholder="hello@arex.in" className={field} /></label>

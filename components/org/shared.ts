@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import type { ThemeKey } from "@/lib/themes";
 
 /** What /api/org answers: cut on the server to what this person may see. */
 export type Institution = { id: string; name: string; shortName: string; phone?: string; email?: string; address?: string; gstNo?: string };
@@ -23,13 +24,15 @@ export type CenterSummary = {
   id: string; institutionId: string; name: string; code: string; role: "admin" | "manager" | "sales";
   /** The center's own logo (none: the app's logo). */
   logoHash: string | null;
+  /** Its colour theme (lib/themes.ts). */
+  theme: ThemeKey;
   /** The ad account the center sends to (administrators only). */
   metaStore?: string | null;
   // Only for those who manage the center.
   city?: string; active?: boolean; staff?: number; managers?: number; tiers?: number;
 };
 export type CenterDetail = {
-  center: { id: string; institutionId: string; name: string; code: string; city: string; address: string; phone: string; active: boolean; logoHash: string | null };
+  center: { id: string; institutionId: string; name: string; code: string; city: string; address: string; phone: string; active: boolean; logoHash: string | null; theme: ThemeKey };
   categories: Array<{ id: string; name: string; active: boolean }>;
   tiers: Array<{ id: string; label: string; minValue: number }>;
   staff: Array<{ id: number; name: string; email: string; phone: string | null; role: "manager" | "sales"; lastSignInAt: string | null; mustChangePassword: boolean; active: boolean; deactivatedAt: string | null; me: boolean }>;

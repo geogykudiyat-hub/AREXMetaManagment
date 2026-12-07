@@ -4,6 +4,7 @@ import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 import { pwaBlue, pwaName, siteName } from "@/lib/site";
 import { PwaSetup } from "@/components/pwa";
+import { earlyThemeScript } from "@/lib/themes";
 
 // Headings and the brand name: Instrument Sans, downloaded once at build time and served by the app itself (no page
 // contacts Google). Body text uses each device's own font, which downloads nothing.
@@ -33,7 +34,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     // Browser extensions add attributes to <html> before the page loads; only this tag ignores them.
     <html lang="en" className={brandFont.variable} suppressHydrationWarning>
       {/* theme-auto: the whole app follows the device's light or dark setting (colours in globals.css). */}
-      <body className="antialiased theme-auto">
+      {/* suppressHydrationWarning: the line below may put the remembered center theme (data-theme) on <body> first. */}
+      <body className="antialiased theme-auto" suppressHydrationWarning>
+        <script dangerouslySetInnerHTML={{ __html: earlyThemeScript }} />
         {children}
         <Toaster position="top-right" richColors />
         <PwaSetup />

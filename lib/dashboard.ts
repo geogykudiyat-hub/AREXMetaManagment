@@ -3,7 +3,8 @@ import { getDb } from "@/db";
 import { managersCenters } from "@/lib/enquiry-transfer";
 import { staffId, timeWindows } from "@/lib/enquiries";
 import { metaCenters } from "@/lib/meta-ads";
-import { viewCenterIds, viewOwners } from "@/lib/org";
+import { accessFor, viewCenterIds, viewOwners } from "@/lib/org";
+import { AppError } from "@/lib/session";
 import type { SignedInUser } from "@/lib/session";
 
 /**
@@ -39,7 +40,9 @@ async function scopeFor(user: SignedInUser): Promise<Scope> {
 export type NextCall = { id: string; no: number; name: string; categories: string[]; state: "over" | "due"; fresh: boolean; ask: boolean; back: boolean; created_at: string; due_at: string | null };
 /** [staff id, due today, late]. */
 export type TeamRow = [string, number, number];
-export type Today = { next: NextCall | null; team: TeamRow[] | null };
+/** [center id, to call today, overdue]: managers count the whole center, sales staff their own enquiries there. */
+export type YourCenter = [string, number, number];
+export type Today = { next: NextCall | null; team: TeamRow[] | null; centers: YourCenter[] | null };
 
 /** The top of the dashboard: the next call and, for managers and administrators, the team. Reloaded when the pulse moves. */
 export async function dashboardToday(user: SignedInUser): Promise<Today> {
@@ -66,7 +69,52 @@ export async function dashboardToday(user: SignedInUser): Promise<Today> {
   if (next && !Array.isArray(next.categories)) next.categories = typeof next.categories === "string" ? JSON.parse(next.categories) : [];
   // Postgres's "2026-12-07 17:34:38+00" isn't read by Safari (iPhones): send standard ISO times.
   if (next) { next.created_at = new Date(next.created_at).toISOString(); next.due_at = next.due_at ? new Date(next.due_at).toISOString() : null; }
-  return { next: next ?? null, team };
+  return { next: next ?? null, team, centers: user.role === "admin" ? null : await yourCenters(user) };
+}
+
+/** Staff: each of their centers with what is due there (counts only). */
+async function yourCenters(user: SignedInUser): Promise<YourCenter[]> {
+  const access = await accessFor(user);
+  if (!access.centers.size) return [];
+  const t = timeWindows();
+  const me = staffId(user);
+  const ids = [...access.centers.keys()];
+  const managed = ids.filter(id => access.centers.get(id) === "manager");
+  const counted = await rows<{ c: string; due: number; late: number }>(sql`
+    select e.center_id c,
+      count(*) filter (where e.ask_loss or e.stock_back_at is not null or e.due_at < ${t.today_end}::timestamptz)::int due,
+      count(*) filter (where e.due_end <= ${t.now}::timestamptz)::int late
+    from enquiries.enquiries e
+    where e.status = 'OPEN' and not e.dnc and e.center_id in ${ids}
+      and (${managed.length ? sql`e.center_id in ${managed}` : sql`false`} or e.owner_id = ${me})
+    group by 1`);
+  return ids.map(id => { const r = counted.find(x => x.c === id); return [id, r?.due ?? 0, r?.late ?? 0]; });
+}
+
+/** [to call today, overdue, sold in 7 days, staff] for each center: Admin home's cards. */
+export type CenterCard = [number, number, number, number];
+
+/** Admin home (design option C): every center's numbers in two grouped queries. Administrators only; counts only. */
+export async function centerCards(user: SignedInUser): Promise<Record<string, CenterCard>> {
+  if (user.role !== "admin") throw new AppError("Only an administrator can do this.", 403);
+  const t = timeWindows();
+  const [counted, staff] = await Promise.all([
+    rows<{ c: string; due: number; late: number; won: number }>(sql`
+      select e.center_id c,
+        count(*) filter (where e.status = 'OPEN' and not e.dnc and (e.ask_loss or e.stock_back_at is not null or e.due_at < ${t.today_end}::timestamptz))::int due,
+        count(*) filter (where e.status = 'OPEN' and not e.dnc and e.due_end <= ${t.now}::timestamptz)::int late,
+        count(*) filter (where e.status = 'WON' and e.won_at >= ${t.week}::timestamptz)::int won
+      from enquiries.enquiries e
+      where e.center_id is not null and (e.status = 'OPEN' or (e.status = 'WON' and e.won_at >= ${t.week}::timestamptz))
+      group by 1`),
+    rows<{ c: string; n: number }>(sql`
+      select s.center_id c, count(*)::int n from org.staff_centers s join accounts.users u on u.id = s.user_id where u.active group by 1`),
+  ]);
+  const cards: Record<string, CenterCard> = {};
+  const card = (id: string) => (cards[id] ??= [0, 0, 0, 0]);
+  for (const r of counted) { const c = card(r.c); c[0] = r.due; c[1] = r.late; c[2] = r.won; }
+  for (const r of staff) card(r.c)[3] = r.n;
+  return cards;
 }
 
 /** The last 7 days: enquiry to sale, the sales value (administrators) and Meta's state (administrators and managers). */

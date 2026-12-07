@@ -10,6 +10,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { LogoTile } from "@/components/brand-logo";
 import { CategoriesSheet, CenterLogoSheet, CenterSheet, DeleteSheet } from "@/components/org/center-parts";
 import { CenterMeta } from "@/components/meta-ads/center-meta";
+import { ThemePicker } from "@/components/org/theme-picker";
 import { errorText, field, loadCenter, logoUrl, orgSave, rupees, type CenterDetail } from "@/components/org/shared";
 import { cn } from "@/lib/utils";
 
@@ -29,8 +30,10 @@ export function CenterScreen({ id }: { id: string }) {
   const [sheet, setSheet] = useState<"edit" | "add" | "logo" | "categories" | "delete" | Person | null>(null);
   const router = useRouter();
   const [password, setPassword] = useState<{ name: string; password: string } | null>(null);
-  // Administrators: "Staff and tiers" or "Meta Ads" (?tab=meta opens the second, e.g. from Meta Ads → Flow).
-  const [tab, setTab] = useState<"team" | "meta">(useSearchParams().get("tab") === "meta" ? "meta" : "team");
+  // "Staff and tiers", "Theme" (its manager and administrators) or "Meta Ads" (administrators; ?tab=meta opens it, e.g.
+  // from Meta Ads → Flow).
+  const asked = useSearchParams().get("tab");
+  const [tab, setTab] = useState<"team" | "theme" | "meta">(asked === "meta" || asked === "theme" ? asked : "team");
 
   const reload = useCallback(() => loadCenter(id).then(next => { setDetail(next); setError(""); }, e => setError(errorText(e, "Couldn't load this center."))), [id]);
   useEffect(() => { void reload(); }, [reload]);
@@ -61,12 +64,13 @@ export function CenterScreen({ id }: { id: string }) {
     </div>
     {detail.canManageManagers && !detail.categories.some(c => c.active) && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">This center has no categories, so staff can&apos;t record sales here yet. Add some under Categories.</p>}
 
-    {detail.canManageManagers && <div role="tablist" aria-label="Center sections" className="mt-4 inline-flex rounded-xl bg-slate-100 p-1">
-      {([["team", "Staff and tiers"], ["meta", "Meta Ads"]] as const).map(([key, label]) =>
+    <div role="tablist" aria-label="Center sections" className="mt-4 inline-flex max-w-full overflow-x-auto rounded-xl bg-slate-100 p-1">
+      {([["team", "Staff and tiers"], ["theme", "Theme"], ...(detail.canManageManagers ? [["meta", "Meta Ads"]] as const : [])] as const).map(([key, label]) =>
         <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-          className={cn("h-10 rounded-lg px-4 text-sm font-medium text-slate-600", tab === key && "bg-surface text-brand-text shadow-sm")}>{label}</button>)}
-    </div>}
-    {tab === "meta" && detail.canManageManagers ? <div className="mt-5"><CenterMeta centerId={center.id} centerName={center.name} /></div> :
+          className={cn("h-10 shrink-0 rounded-lg px-4 text-sm font-medium whitespace-nowrap text-slate-600", tab === key && "bg-surface text-brand-text shadow-sm")}>{label}</button>)}
+    </div>
+    {tab === "theme" ? <div className="mt-5"><ThemePicker key={center.theme} centerId={center.id} centerName={center.name} saved={center.theme} logo={logo} onSaved={() => void reload()} /></div> :
+    tab === "meta" && detail.canManageManagers ? <div className="mt-5"><CenterMeta centerId={center.id} centerName={center.name} /></div> :
     <div className="mt-5 grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <Tiers key={detail.tiers.map(t => `${t.id}:${t.label}:${t.minValue}`).join("|")} detail={detail} onSaved={reload} />
       <section aria-labelledby="staff-title" className="rounded-2xl border bg-surface p-4 sm:p-5">
