@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
-import { BrandLogo } from "@/components/brand-logo";
 import { sessionChanged } from "@/components/use-session";
 import { legalPages, siteName } from "@/lib/site";
 import { loginCodeLength, trustedDeviceDays, type LoginStep } from "@/lib/login";
@@ -50,7 +49,9 @@ export function SignInScreen({ notice: endedNotice }: { notice?: string } = {}) 
     <div className="flex flex-1 items-center justify-center px-6 py-10 sm:py-16">
       <div className="w-full max-w-[400px] space-y-5">
         <section className="theme-light rounded-3xl bg-surface p-6 text-slate-950 shadow-[0_0_0_1px_rgba(15,37,87,0.08),0_20px_50px_rgba(15,37,87,0.12)] sm:p-7">
-          <div className="mb-5 flex items-center gap-3"><BrandLogo size={48} /><p className="font-display text-[22px] leading-tight font-bold tracking-tight text-balance">Sign in to {siteName}</p></div>
+          {/* Design A: the full AREX logo on top, then the heading. */}
+          <img src="/brand/logo-full.png" alt={siteName} width={480} height={210} className="mx-auto mt-1 mb-6 h-auto w-40 sm:w-44" />
+          <p className="mb-4 font-display text-[22px] leading-tight font-bold tracking-tight">Sign in</p>
           {challenge
             ? <CodeStep challenge={challenge} onChallenge={setChallenge} onBack={() => { setChallenge(null); setPassword(""); setError(""); }} />
             : <form onSubmit={event => void submitPassword(event)} className="space-y-4">

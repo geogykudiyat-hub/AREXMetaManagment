@@ -1,13 +1,13 @@
 /**
  * The logo. Wherever dark mode is on, the light version of the same logo shows instead (rules in globals.css), except
- * inside .theme-light (the sign-in card), which always shows the normal one. Replace the two files in public/brand.
+ * inside .theme-light (the sign-in card), which always shows the normal one. The AREX. icon (blue on cream; white on blue in dark mode): public/brand/logo-icon*.png.
  */
 export function BrandLogo({ size, alt = "", className = "" }: { size: number; alt?: string; className?: string }) {
   const style = { width: size, height: size };
   return <>
-    <img src="/brand/logo.svg" alt={alt} width={size} height={size} style={style} className={`brand-logo-default shrink-0 ${className}`} />
+    <img src="/brand/logo-icon.png" alt={alt} width={size} height={size} style={style} className={`brand-logo-default shrink-0 ${className}`} />
     {/* Hidden unless dark mode is on; lazy, so light-mode screens never download it. */}
-    <img src="/brand/logo-light.svg" alt={alt} width={size} height={size} style={style} loading="lazy" className={`brand-logo-light shrink-0 ${className}`} />
+    <img src="/brand/logo-icon-dark.png" alt={alt} width={size} height={size} style={style} loading="lazy" className={`brand-logo-light shrink-0 ${className}`} />
   </>;
 }
 
