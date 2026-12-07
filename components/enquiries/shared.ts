@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { noteVersion } from "@/components/app-update";
 
 /** One row of a list (enquiries.enq_row): only what a card shows. */
 export type EnquiryRow = {
@@ -22,6 +23,7 @@ export type SaveResult = { version?: number; conflict?: boolean; taken?: boolean
 /** Calls one enquiries function through the server, which decides what this person may see and do. */
 export async function enq<T>(fn: string, input: Record<string, unknown> = {}): Promise<T> {
   const response = await fetch("/api/enquiries", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fn, input }) });
+  noteVersion(response);
   const payload = await response.json().catch(() => ({})) as { result?: T; error?: string };
   if (response.status === 401) window.dispatchEvent(new Event("app-session"));
   if (!response.ok) throw new Error(payload.error ?? "Something went wrong. Try again.");

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Building2, ChartColumn, House, Inbox, LayoutDashboard, LogOut, Megaphone, PhoneCall, Users, Workflow, UsersRound } from "lucide-react";
 import { BrandMark } from "@/components/brand-logo";
 import { AlertBell } from "@/components/alert-bell";
+import { UpdateButton } from "@/components/app-update";
 import { ViewCrumb } from "@/components/view-chooser";
 import { InstallBanner, InstallButton } from "@/components/pwa";
 import { signOut, type SessionUser } from "@/components/use-session";
@@ -171,6 +172,7 @@ export function AppShell({ user, children, onChooseView }: { user: SessionUser; 
             <h1 className="truncate text-lg font-semibold"><span className="md:hidden">{section.label}</span><span className="hidden md:inline lg:hidden">{section.label}</span><span className="hidden lg:inline">{page?.label ?? section.label}</span></h1>
             <div className="flex items-center gap-1">
               <span className="md:hidden"><InstallButton variant="icon" /></span>
+              <UpdateButton />
               <AlertBell />
               <button type="button" onClick={() => void signOut()} aria-label="Sign out" title="Sign out" className="flex size-11 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 md:hidden"><LogOut className="size-5" aria-hidden /></button>
             </div>
