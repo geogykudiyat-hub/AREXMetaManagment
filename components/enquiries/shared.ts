@@ -1,6 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import { noteVersion } from "@/components/app-update";
+import type { Label } from "@/lib/enquiry-schedule";
+export type { Label } from "@/lib/enquiry-schedule";
+export { falseTypes, labelStage, lostReasons } from "@/lib/enquiry-schedule";
 
 /** One row of a list (enquiries.enq_row): only what a card shows. */
 export type EnquiryRow = {
@@ -8,15 +11,15 @@ export type EnquiryRow = {
   status: Status; owner: string; center?: string; track: string; tried: number; due_at?: string; due_end?: string; created_at: string;
   ask?: boolean; back?: boolean; dnc?: boolean; contacted?: boolean; items?: Array<[string, string, string, string]>;
 };
-export type EnquiryList = { rows: EnquiryRow[]; contact?: Record<string, number> };
+export type EnquiryList = { rows: EnquiryRow[]; contact?: Record<string, number>; added?: Record<string, number> };
 export type Item = { id: string; name: string; colour?: string; size?: string; category?: string; product_id?: string; result: string; why?: string; qty?: number; price?: number; suggest?: string };
 /** Everything one enquiry's page shows (enquiries.enq_get). */
 export type Enquiry = Omit<EnquiryRow, "items" | "owner" | "tried" | "ask" | "back"> & {
   owner_id: string; center_id?: string; version: number; tries: number[]; replies: number; first_contact_at?: string; qualified_at?: string; closed_at?: string;
+  return_track?: string; cycle_at?: string;
   ask_loss?: boolean; stock_back_at?: string; lost_reason?: string; lost_detail?: string; false_type?: string; won_value?: number; meta_out?: boolean;
   assigned_by?: string; items: Item[]; events: Array<[string, string | null, string, string]>;
 };
-export type Label = "ready" | "interested" | "browsing" | "waiting";
 export type Status = "OPEN" | "WON" | "LOST" | "UNQUALIFIED" | "FALSE" | "NOREPLY";
 export type SaveResult = { version?: number; conflict?: boolean; taken?: boolean; gone?: boolean };
 
@@ -91,8 +94,20 @@ export const stateStyle: Record<string, [string, string]> = {
 };
 
 export const sources: Record<string, string> = { AD: "Ad", REFERRED: "Referred", SOCIAL: "Social media", OTHER: "Other" };
-export const labels: Record<Label, string> = { ready: "Ready to buy", interested: "Interested", browsing: "Browsing", waiting: "Waiting for stock" };
-export const statuses: Record<Status, string> = { OPEN: "Open", WON: "Won", LOST: "Lost", UNQUALIFIED: "Not qualified", FALSE: "Not a real enquiry", NOREPLY: "No reply" };
-export const lostReasons = ["Price", "Stock", "Payment", "Went quiet", "Other"];
-export const falseTypes = ["Spam or bot", "Fake or prank", "Clicked by mistake", "Wrong number"];
+/** A connected call's label; an open enquiry with none is New. */
+export const labels: Record<Label, string> = { hot: "Hot lead", related: "Related lead", just: "Just enquiry" };
+export const labelStyle: Record<Label | "new", string> = { hot: "bg-rose-100 text-rose-800", related: "bg-amber-100 text-amber-900", just: "bg-sky-100 text-sky-900", new: "bg-violet-100 text-violet-800" };
+export const statuses: Record<Status, string> = { OPEN: "Open", WON: "Won", LOST: "Lost", UNQUALIFIED: "Not qualified", FALSE: "False lead", NOREPLY: "Unreachable" };
 export const itemResults: Record<string, string> = { ASKED: "Asked", BOUGHT: "Bought", DIFFERENT: "Bought something else", CANT: "Couldn't get it", CHOSE: "Chose not to", WAITING: "Waiting for stock", QUIET: "Went quiet" };
+
+/**
+ * The stage path shown on every enquiry: five steps over the database's stage number (1–6), set by the labels
+ * (lib/enquiry-schedule.ts labelStage). Stage 5 isn't used here, so it reads as Hot lead; a sale (stage 6, Won) is last.
+ */
+export const stageSteps = ["New", "Just enquiry", "Related lead", "Hot lead", "Sold"] as const;
+export function stageStep(e: { stage: number; status: string; label?: string | null }) {
+  if (e.status === "WON") return 5;
+  // An open enquiry gets its label from a connected call; until then it is New, whatever stage it reached before.
+  if (e.status === "OPEN" && !e.label) return 1;
+  return Math.max(1, Math.min(4, e.stage));
+}

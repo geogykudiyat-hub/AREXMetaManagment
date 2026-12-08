@@ -14,6 +14,9 @@ const centerId = z.string().uuid();
 const userId = z.number().int().positive();
 const role = z.enum(["manager", "sales"]);
 const institutionId = z.string().uuid();
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date.")
+  // A real day: "2026-02-30" parses (it rolls over to 2 March), so the date must come back unchanged.
+  .refine(d => !Number.isNaN(Date.parse(d)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d, "Choose a date.");
 
 const institutionFields = { name: name("institution's name"), shortName: text(30), phone, email, address: text(300), gstNo: text(20) };
 const centerFields = z.object({ name: name("center's name"), code: z.string().trim().regex(/^[A-Za-z0-9]{2,8}$/, "Use 2 to 8 letters or digits for the code."), city: text(60), address: text(300), phone });
@@ -34,6 +37,10 @@ const change = z.discriminatedUnion("action", [
   z.object({ action: z.literal("logo"), centerId, data: logo }),
   z.object({ action: z.literal("theme"), centerId, theme: z.enum(themeKeys) }),
   z.object({ action: z.literal("categories"), centerId, items: z.array(z.object({ id: z.string().uuid().optional(), name: name("category's name", 40), active: z.boolean() })).max(100) }),
+  z.object({ action: z.literal("call_hours"), centerId, days: z.array(z.number().int().min(0).max(6)).min(1, "Choose at least one day for calls.").max(7),
+    windows: z.array(z.object({ name: name("part of the day's name", 20), from: z.number().int().min(0).max(1440), to: z.number().int().min(0).max(1440) })).min(1).max(6) }),
+  z.object({ action: z.literal("day_off_add"), centerId, userId: userId.nullable(), from: isoDate, to: isoDate, reason: text(60) }),
+  z.object({ action: z.literal("day_off_remove"), centerId, id: z.string().uuid() }),
   centerFields.extend({ action: z.literal("center"), id: centerId, active: z.boolean() }),
   z.object({ action: z.literal("delete"), kind: z.enum(["center", "institution"]), id: z.string().uuid(), confirm: z.string().max(120) }),
   z.object({ action: z.literal("restore"), kind: z.enum(["center", "institution"]), id: z.string().uuid() }),

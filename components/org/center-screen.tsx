@@ -2,13 +2,14 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, Copy, ImageUp, KeyRound, ListChecks, Pencil, Plus, RefreshCw, Trash2, UserCheck, UserPlus, UserMinus, UserX } from "lucide-react";
+import { Building2, ChevronLeft, Clock, Copy, Megaphone, Palette, Users, ImageUp, KeyRound, ListChecks, Pencil, Plus, RefreshCw, Trash2, UserCheck, UserPlus, UserMinus, UserX } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
 import { LogoTile } from "@/components/brand-logo";
 import { CategoriesSheet, CenterLogoSheet, CenterSheet, DeleteSheet } from "@/components/org/center-parts";
+import { DaysOffTab } from "@/components/org/days-off-tab";
 import { CenterMeta } from "@/components/meta-ads/center-meta";
 import { ThemePicker } from "@/components/org/theme-picker";
 import { errorText, field, loadCenter, logoUrl, orgSave, rupees, type CenterDetail } from "@/components/org/shared";
@@ -18,11 +19,21 @@ import { cn } from "@/lib/utils";
 const metaMinimumPeople = 100;
 
 type Person = CenterDetail["staff"][number];
+type Tab = "details" | "staff" | "hours" | "theme" | "meta";
+/** Phones show the icon over the short name, five equal tabs in one row (fits 320 px); wider screens show the full name. */
+const tabs: ReadonlyArray<{ key: Tab; label: string; short: string; icon: typeof Users }> = [
+  { key: "details", label: "Details", short: "Details", icon: Building2 },
+  { key: "staff", label: "Staff", short: "Staff", icon: Users },
+  { key: "hours", label: "Hours and days off", short: "Hours", icon: Clock },
+  { key: "theme", label: "Theme", short: "Theme", icon: Palette },
+  { key: "meta", label: "Meta Ads", short: "Ads", icon: Megaphone },
+];
 const roleNames = { manager: "Manager", sales: "Sales" } as const;
 
 /**
- * One center: its value tiers (set by its manager) and its staff. Tiers and staff sit side by side on a laptop.
- * Administrators also change its logo and categories here, and can delete it.
+ * One center (design option A, 8 Dec 2026). Tabs: Details (the center itself: logo and contact details, its categories
+ * and its value tiers, and Delete for administrators), Staff, Hours and days off, Theme, and Meta Ads (administrators).
+ * Its manager sets the categories, tiers, hours and theme; administrators also edit its details and logo, and delete it.
  */
 export function CenterScreen({ id }: { id: string }) {
   const [detail, setDetail] = useState<CenterDetail | null>(null);
@@ -30,10 +41,9 @@ export function CenterScreen({ id }: { id: string }) {
   const [sheet, setSheet] = useState<"edit" | "add" | "logo" | "categories" | "delete" | Person | null>(null);
   const router = useRouter();
   const [password, setPassword] = useState<{ name: string; password: string } | null>(null);
-  // "Staff and tiers", "Theme" (its manager and administrators) or "Meta Ads" (administrators; ?tab=meta opens it, e.g.
-  // from Meta Ads → Flow).
+  // ?tab= opens one (Meta Ads → Flow links to ?tab=meta); Details otherwise.
   const asked = useSearchParams().get("tab");
-  const [tab, setTab] = useState<"team" | "theme" | "meta">(asked === "meta" || asked === "theme" ? asked : "team");
+  const [tab, setTab] = useState<Tab>(tabs.some(t => t.key === asked) ? asked as Tab : "details");
 
   const reload = useCallback(() => loadCenter(id).then(next => { setDetail(next); setError(""); }, e => setError(errorText(e, "Couldn't load this center."))), [id]);
   useEffect(() => { void reload(); }, [reload]);
@@ -45,36 +55,59 @@ export function CenterScreen({ id }: { id: string }) {
   const working = detail.staff.filter(s => s.active);
   const inactive = detail.staff.filter(s => !s.active);
   const logo = center.logoHash ? logoUrl(center.logoHash, center.id) : null;
+  // A tab this person can't see (?tab=meta for a manager) falls back to Details, so one tab is always selected.
+  const shown = tabs.filter(t => t.key !== "meta" || detail.canManageManagers);
+  const current = shown.some(t => t.key === tab) ? tab : "details";
+  // Left/Right (and Home/End) move between tabs, as in any tab list.
+  const moveTab = (e: React.KeyboardEvent) => {
+    const at = shown.findIndex(t => t.key === current);
+    const next = e.key === "ArrowRight" ? (at + 1) % shown.length : e.key === "ArrowLeft" ? (at - 1 + shown.length) % shown.length
+      : e.key === "Home" ? 0 : e.key === "End" ? shown.length - 1 : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    setTab(shown[next].key);
+    document.getElementById(`center-tab-${shown[next].key}`)?.focus();
+  };
   const showPassword = (name: string, value?: string) => { if (value) setPassword({ name, password: value }); };
 
   return <main className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 lg:py-8">
     {back}
-    <div className="mt-1 flex flex-wrap items-center gap-3">
+    <div className="mt-1 flex items-center gap-3">
       <LogoTile src={logo} size={52} label={center.code} />
-      <div className="min-w-0 flex-1 basis-48">
+      <div className="min-w-0 flex-1">
         <h2 className="truncate text-2xl font-bold tracking-tight">{center.name}{!center.active && <span className="ml-2 align-middle text-sm font-normal text-slate-500">Closed</span>}</h2>
-        <p className="text-sm text-slate-600">{[center.code, center.city, center.phone].filter(Boolean).join(" · ")}</p>
+        <p className="truncate text-sm text-slate-600">{[center.code, center.city].filter(Boolean).join(" · ")}</p>
       </div>
-      {detail.canManageManagers && <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-        <Button variant="outline" className="h-11 rounded-xl" onClick={() => setSheet("edit")}><Pencil />Edit</Button>
-        <Button variant="outline" className="h-11 rounded-xl" onClick={() => setSheet("logo")}><ImageUp />Logo</Button>
-        <Button variant="outline" className="h-11 rounded-xl" onClick={() => setSheet("categories")}><ListChecks />Categories <span className="text-slate-500">{detail.categories.filter(c => c.active).length}</span></Button>
-        <Button variant="outline" aria-label={`Delete ${center.name}`} className="h-11 rounded-xl text-rose-700 hover:bg-rose-50" onClick={() => setSheet("delete")}><Trash2 /><span className="sm:hidden lg:inline">Delete</span></Button>
-      </div>}
     </div>
-    {detail.canManageManagers && !detail.categories.some(c => c.active) && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">This center has no categories, so staff can&apos;t record sales here yet. Add some under Categories.</p>}
+    {!detail.categories.some(c => c.active) && <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+      <p className="min-w-0 flex-1 basis-56">This center has no categories, so staff can&apos;t record sales here yet.</p>
+      <Button variant="outline" className="h-10 rounded-xl bg-surface" onClick={() => setSheet("categories")}><Plus />Add categories</Button>
+    </div>}
 
-    <div role="tablist" aria-label="Center sections" className="mt-4 inline-flex max-w-full overflow-x-auto rounded-xl bg-slate-100 p-1">
-      {([["team", "Staff and tiers"], ["theme", "Theme"], ...(detail.canManageManagers ? [["meta", "Meta Ads"]] as const : [])] as const).map(([key, label]) =>
-        <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-          className={cn("h-10 shrink-0 rounded-lg px-4 text-sm font-medium whitespace-nowrap text-slate-600", tab === key && "bg-surface text-brand-text shadow-sm")}>{label}</button>)}
+    <div role="tablist" aria-label="Center sections" onKeyDown={moveTab} style={{ gridTemplateColumns: `repeat(${shown.length}, minmax(0, 1fr))` }}
+      className="mt-4 grid gap-1 rounded-xl bg-slate-100 p-1 sm:inline-flex sm:max-w-full sm:flex-wrap">
+      {shown.map(({ key, label, short, icon: Icon }) => {
+        const count = key === "staff" ? working.length : null;
+        return <button key={key} id={`center-tab-${key}`} type="button" role="tab" aria-selected={current === key} aria-controls="center-panel"
+          tabIndex={current === key ? 0 : -1} aria-label={count === null ? label : `${label}, ${count}`} onClick={() => setTab(key)}
+          className={cn("flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-xs font-medium text-slate-600 sm:h-10 sm:min-h-0 sm:flex-row sm:gap-2 sm:px-4 sm:text-sm",
+            current === key && "bg-surface text-brand-text shadow-sm")}>
+          <span className="relative" aria-hidden>
+            <Icon className="size-5 sm:size-4" />
+            {/* Phones: the staff count rides on the icon, so the short name never has to share its narrow tab. */}
+            {count !== null && <span className="absolute -top-1.5 left-3.5 min-w-4 rounded-full bg-slate-500 px-1 text-center text-[10px] leading-4 text-white sm:hidden">{count}</span>}
+          </span>
+          <span className="max-w-full truncate" aria-hidden><span className="sm:hidden">{short}</span><span className="hidden sm:inline">{label}</span>
+            {count !== null && <span className="hidden text-slate-500 sm:inline"> {count}</span>}</span></button>;
+      })}
     </div>
-    {tab === "theme" ? <div className="mt-5"><ThemePicker key={center.theme} centerId={center.id} centerName={center.name} saved={center.theme} logo={logo} onSaved={() => void reload()} /></div> :
-    tab === "meta" && detail.canManageManagers ? <div className="mt-5"><CenterMeta centerId={center.id} centerName={center.name} /></div> :
-    <div className="mt-5 grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-      <Tiers key={detail.tiers.map(t => `${t.id}:${t.label}:${t.minValue}`).join("|")} detail={detail} onSaved={reload} />
+    <div id="center-panel" role="tabpanel" aria-labelledby={`center-tab-${current}`}>
+    {current === "hours" ? <div className="mt-5"><DaysOffTab detail={detail} onSaved={reload} /></div> :
+    current === "theme" ? <div className="mt-5"><ThemePicker key={center.theme} centerId={center.id} centerName={center.name} saved={center.theme} logo={logo} onSaved={() => void reload()} /></div> :
+    current === "meta" ? <div className="mt-5"><CenterMeta centerId={center.id} centerName={center.name} /></div> :
+    current === "staff" ? <div className="mt-5 max-w-3xl">
       <section aria-labelledby="staff-title" className="rounded-2xl border bg-surface p-4 sm:p-5">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h3 id="staff-title" className="text-lg font-bold">Staff</h3><p className="text-sm text-slate-600">{working.length ? `${working.length} ${working.length === 1 ? "person" : "people"}` : "Nobody yet"}</p></div>
           <Button variant="outline" className="h-11 rounded-xl" onClick={() => setSheet("add")}><UserPlus />Add person</Button>
         </div>
@@ -105,7 +138,23 @@ export function CenterScreen({ id }: { id: string }) {
             </button></li>)}</ul>
         </div>}
       </section>
+    </div> :
+    <div className="mt-5 grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid gap-4">
+        <CenterCard detail={detail} logo={logo} onEdit={() => setSheet("edit")} onLogo={() => setSheet("logo")} />
+        <CategoriesCard detail={detail} onEdit={() => setSheet("categories")} />
+      </div>
+      <Tiers key={detail.tiers.map(t => `${t.id}:${t.label}:${t.minValue}`).join("|")} detail={detail} onSaved={reload} />
+      {detail.canManageManagers && <section aria-labelledby="delete-title" className="rounded-2xl border border-rose-200 bg-surface p-4 sm:p-5 lg:col-span-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-0 flex-1 basis-56"><h3 id="delete-title" className="font-bold text-rose-800">Delete this center</h3>
+            <p className="text-sm text-slate-600">Its staff lose access to it. It can be restored for 30 days.</p></div>
+          <Button variant="outline" className="h-11 rounded-xl text-rose-700 hover:bg-rose-50" onClick={() => setSheet("delete")}><Trash2 />Delete center</Button>
+        </div>
+      </section>}
     </div>}
+
+    </div>
 
     {sheet === "edit" && <CenterSheet center={center} onClose={() => { setSheet(null); void reload(); }} />}
     {sheet === "logo" && <CenterLogoSheet centerId={center.id} centerName={center.name} current={logo} onClose={() => { setSheet(null); void reload(); }} />}
@@ -116,6 +165,45 @@ export function CenterScreen({ id }: { id: string }) {
     {sheet && typeof sheet === "object" && <PersonSheet person={sheet} detail={detail} onClose={() => setSheet(null)} onDone={(value) => { const name = sheet.name; setSheet(null); void reload(); showPassword(name, value); }} />}
     {password && <PasswordSheet {...password} onClose={() => setPassword(null)} />}
   </main>;
+}
+
+/** Details tab: the center's logo and contact details. Administrators edit them and change the logo. */
+function CenterCard({ detail, logo, onEdit, onLogo }: { detail: CenterDetail; logo: string | null; onEdit: () => void; onLogo: () => void }) {
+  const { center } = detail;
+  const rows: Array<[string, string]> = [["Name", center.name], ["Code", center.code], ["City", center.city], ["Phone", center.phone], ["Address", center.address], ["Status", center.active ? "Open" : "Closed for now"]];
+  return <section aria-labelledby="center-title" className="rounded-2xl border bg-surface p-4 sm:p-5">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <h3 id="center-title" className="text-lg font-bold">Center</h3>
+      {detail.canManageManagers && <div className="flex flex-wrap gap-2">
+        <Button variant="outline" className="h-11 rounded-xl" onClick={onLogo}><ImageUp />Logo</Button>
+        <Button variant="outline" className="h-11 rounded-xl" onClick={onEdit}><Pencil />Edit</Button>
+      </div>}
+    </div>
+    <div className="mt-3 flex items-start gap-4">
+      <LogoTile src={logo} size={72} label={center.code} />
+      <dl className="grid min-w-0 flex-1 grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
+        {rows.map(([label, value]) => <div key={label} className="contents">
+          <dt className="text-slate-500">{label}</dt><dd className={cn("min-w-0 break-words", !value && "text-slate-400")}>{value || "Not set"}</dd>
+        </div>)}
+      </dl>
+    </div>
+    {!detail.canManageManagers && <p className="mt-3 text-sm text-slate-500">An administrator changes these and the logo.</p>}
+  </section>;
+}
+
+/** Details tab: the categories staff pick from when they record a sale here, with Edit. */
+function CategoriesCard({ detail, onEdit }: { detail: CenterDetail; onEdit: () => void }) {
+  const shown = detail.categories.filter(c => c.active); const hidden = detail.categories.length - shown.length;
+  return <section aria-labelledby="categories-title" className="rounded-2xl border bg-surface p-4 sm:p-5">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0 flex-1 basis-48"><h3 id="categories-title" className="flex items-center gap-2 text-lg font-bold"><ListChecks className="size-5" aria-hidden />Categories</h3>
+        <p className="text-sm text-slate-600">Staff pick from these when they record a sale here.</p></div>
+      <Button variant="outline" className="h-11 rounded-xl" onClick={onEdit}><Pencil />Edit</Button>
+    </div>
+    {shown.length ? <ul className="mt-3 flex flex-wrap gap-2">{shown.map(c => <li key={c.id} className="rounded-full bg-brand-soft px-3 py-1 text-sm font-medium text-brand-text">{c.name}</li>)}</ul>
+      : <p className="mt-3 text-sm text-slate-500">None yet.</p>}
+    {hidden > 0 && <p className="mt-2 text-xs text-slate-500">{hidden} hidden (kept on past sales).</p>}
+  </section>;
 }
 
 type MetaList = NonNullable<CenterDetail["meta"]["lists"]>[number];

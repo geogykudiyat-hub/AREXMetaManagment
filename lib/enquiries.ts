@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
+import { fitDueTime } from "@/lib/days-off";
 import { managerReaches, managersCenters, transferEnquiries, transferOptions } from "@/lib/enquiry-transfer";
 import { enquiryCenter, viewCenterIds, viewOwners } from "@/lib/org";
 import { prepareSale, recordEnquirySale, removeEnquirySale, type Sale } from "@/lib/customers";
@@ -116,6 +117,9 @@ export async function callEnquiries<T = unknown>(user: SignedInUser, fn: string,
     row.center_id = await enquiryCenter(user, row.center_id);
     if (!admin || typeof row.owner_id !== "string") row.owner_id = me;
     if (row.owner_id !== me) { row.assigned_by = me; }
+    // Checked here too: the browser may hold days off a few minutes old.
+    const fit = await fitDueTime(row.center_id, row.owner_id, row.due_at, row.due_end, "create");
+    if (fit) { row.due_at = fit.due_at; row.due_end = fit.due_end; p.events = [...(Array.isArray(p.events) ? p.events : []), ["Call moved", fit.why]]; }
     p.row = row;
   }
 
@@ -136,6 +140,16 @@ export async function callEnquiries<T = unknown>(user: SignedInUser, fn: string,
       // A member changes only their own enquiries; a manager also those at the centers they manage.
       const own = await run<unknown>("enq_get", { id: input.id, owner: me, bare: true });
       if (!own && !await managerReaches(user, input.id)) throw new AppError("This enquiry isn't yours, or it no longer exists.", 404);
+    }
+    // A call time is checked against the center's hours and days off here too: the browser's may be minutes old.
+    if (typeof set.due_at === "string") {
+      const [where] = await getDb().execute(sql`select center_id, owner_id from enquiries.enquiries where id = ${input.id}`) as unknown as Array<{ center_id: string | null; owner_id: string }>;
+      const fit = where ? await fitDueTime(where.center_id, where.owner_id, set.due_at, set.due_end, "save") : null;
+      if (fit) {
+        if (set.cycle_at === set.due_at) set.cycle_at = fit.due_at;
+        set.due_at = fit.due_at; set.due_end = fit.due_end;
+        p.events = [...(Array.isArray(p.events) ? p.events : []), ["Call moved", fit.why]];
+      }
     }
     p.set = set;
     // A sale also records what was bought, where, into the customer list; reopening takes it out. Both in the same

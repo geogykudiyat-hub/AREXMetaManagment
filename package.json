@@ -17,6 +17,7 @@
     "db:app-login": "node scripts/app-login.mjs",
     "db:create-admin": "node --experimental-strip-types scripts/create-admin.mjs",
     "test:meta": "node --experimental-strip-types --test lib/meta-rules.test.ts lib/meta-stand-in.test.ts",
+    "test:enquiries": "node --experimental-strip-types --test lib/enquiry-schedule.test.ts",
     "meta:stand-in": "node scripts/meta-stand-in.mjs",
     "db:test-profiles": "node --experimental-strip-types scripts/create-test-profiles.mjs"
   },

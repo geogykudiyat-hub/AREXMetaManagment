@@ -10,6 +10,7 @@ import { CenterSwitcher } from "@/components/view-chooser";
 import { applyTheme } from "@/components/theme";
 import { InstallBanner, InstallButton } from "@/components/pwa";
 import { signOut, type SessionUser } from "@/components/use-session";
+import { OutcomeHost } from "@/components/enquiries/outcome-window";
 import { enq, useStaff } from "@/components/enquiries/shared";
 import { logoUrl, useOrg } from "@/components/org/shared";
 import { cn } from "@/lib/utils";
@@ -53,10 +54,10 @@ const pageFor = (path: string) => sections.flatMap(s => s.pages).filter(p => wit
 export type Alert = [string, number, string, string];
 /**
  * The pulse's counts (enquiries.enq_pulse): an administrator's are everyone's in their view, everyone else's their own.
- * todo: to call today; mine: of those, the person's own; over: overdue; wait: waiting; won: sold in 7 days; contacts:
+ * todo: to call today; mine: of those, the person's own; over: overdue; hot: open Hot leads; won: sold in 7 days; contacts:
  * the person's numbers not yet saved to their phone.
  */
-export type PulseCounts = { todo: number; mine: number; over: number; open: number; wait: number; won: number; contacts: number };
+export type PulseCounts = { todo: number; mine: number; over: number; open: number; hot: number; won: number; contacts: number };
 type Pulse = { rev?: string; alerts: Alert[]; counts?: PulseCounts; clear: (alerts: Alert[]) => void; user: SessionUser; staff: Map<string, string> };
 const PulseContext = createContext<Pulse | null>(null);
 export function usePulse() {
@@ -83,7 +84,7 @@ function useAppPulse(user: SessionUser) {
         if (!live || pulse.same) return;
         last.current = pulse.rev; setRev(pulse.rev); setAlerts(pulse.alerts ?? []);
         const n = (v: unknown) => Number(v) || 0;
-        setCounts({ todo: n(pulse.todo), mine: n(pulse.mine), over: n(pulse.over), open: n(pulse.open), wait: n(pulse.wait), won: n(pulse.won), contacts: n(pulse.contacts) });
+        setCounts({ todo: n(pulse.todo), mine: n(pulse.mine), over: n(pulse.over), open: n(pulse.open), hot: n(pulse.hot), won: n(pulse.won), contacts: n(pulse.contacts) });
       } catch { /* the next tick tries again */ }
     };
     void tick();
@@ -205,6 +206,8 @@ export function AppShell({ user, children, onChooseView }: { user: SessionUser; 
       </div>
 
       <InstallBanner aboveTabs={bottomTabs} />
+      {/* Update call outcome: opens after Call or WhatsApp on any screen, and again if the phone reloaded the app. */}
+      <OutcomeHost />
 
       {/* Phone: the two menus at the bottom */}
       {bottomTabs && <nav aria-label="Menu" className="fixed inset-x-0 bottom-0 z-40 flex border-t bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">

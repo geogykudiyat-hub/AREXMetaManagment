@@ -143,7 +143,7 @@ function Tiles({ admin, counts }: { admin: boolean; counts?: ReturnType<typeof u
   const tiles: Array<{ label: string; value?: number; href: string; tone?: string }> = [
     { label: "To call today", value: counts?.todo, href: "/calls" },
     { label: "Overdue", value: counts?.over, href: "/calls", tone: counts?.over ? "text-rose-700" : undefined },
-    { label: "Waiting for stock", value: counts?.wait, href: "/calls" },
+    { label: "Hot leads", value: counts?.hot, href: "/calls" },
     { label: "Won this week", value: counts?.won, href: "/report", tone: counts?.won ? "text-emerald-700" : undefined },
   ];
   return <section aria-label={admin ? "Everyone's enquiries" : "Your enquiries"}>

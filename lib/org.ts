@@ -4,14 +4,17 @@ import { categories, centers, institutions, staffCenters, users, valueTiers } fr
 import { hashPassword } from "@/lib/passwords";
 import { isTheme, type ThemeKey } from "@/lib/themes";
 import { AppError, type SignedInUser } from "@/lib/session";
+import { addDayOff, removeDayOff, saveCallHours, upcomingDaysOff } from "@/lib/days-off";
+import type { CallWindow } from "@/lib/enquiry-schedule";
 
 /**
  * Institutions, centers, staff and value tiers. Who may see and change what is decided here, from the signed-in person,
  * never from what the browser sends:
  *   * An administrator belongs to no institution: they see and change every institution, center and person.
- *   * A manager sees the centers they manage, sets those centers' value tiers, and adds, removes and resets sales staff
- *     there (not managers, not administrators, not themselves).
- *   * Sales staff see their institution's name, and their centers' names, logos and active categories. Nothing else.
+ *   * A manager sees the centers they manage, sets those centers' value tiers, categories, call hours and days off, and
+ *     adds, removes and resets sales staff there (not managers, not administrators, not themselves).
+ *   * Sales staff see their institution's name, and their centers' names, logos, active categories, call hours and
+ *     upcoming days off (who is away, by id: the queue moves calls with them). Nothing else.
  * Logo and categories belong to each center. Deleting a center or institution closes it and hides it; administrators
  * can restore it for 30 days (restoreDays), after which the daily job takes its staff off it for good.
  * Staff e-mails and phone numbers leave the server only for administrators and the managers of that center.
@@ -170,7 +173,7 @@ export async function orgOverview(user: SignedInUser) {
   let centerRows: Row[] = [];
   if (visible === null || visible.length) {
     const result = await db.execute(sql`
-      select c.id, c.institution_id "institutionId", c.name, c.code, c.city, c.active, c.logo_hash "logoHash", c.theme,
+      select c.id, c.institution_id "institutionId", c.name, c.code, c.city, c.active, c.logo_hash "logoHash", c.theme, to_jsonb(c.call_days) "callDays", c.call_windows "callWindows",
         (select s.store_id from meta_ads.center_accounts s where s.center_id = c.id) "metaStore",
         (select count(*)::int from org.staff_centers s join accounts.users u on u.id = s.user_id where s.center_id = c.id and u.active) staff,
         (select count(*)::int from org.staff_centers s join accounts.users u on u.id = s.user_id where s.center_id = c.id and u.active and s.role = 'manager') managers,
@@ -183,13 +186,17 @@ export async function orgOverview(user: SignedInUser) {
   // Sales staff see only each center's name and code; counts are for those who manage it.
   const shownCenters = centerRows.map(c => {
     const role = access.admin ? "admin" : access.centers.get(String(c.id));
-    if (role === "sales") return { id: c.id, institutionId: c.institutionId, name: c.name, code: c.code, logoHash: c.logoHash, theme: c.theme, role };
+    if (role === "sales") return { id: c.id, institutionId: c.institutionId, name: c.name, code: c.code, logoHash: c.logoHash, theme: c.theme, callDays: c.callDays, callWindows: c.callWindows, role };
     // Which ad account a center uses is for administrators.
     const shown: Row = { ...c, role };
     if (!access.admin) delete shown.metaStore;
     return shown;
   });
-  return { institution, institutions: institutionRows, categories: categoryRows, centers: shownCenters, me, deleted: access.admin ? await recentlyDeleted() : null };
+  // Closed days and absences still to come, so every screen schedules calls around them without asking again.
+  // Why someone is away is for those who manage the center (and the person themself); others see only the days.
+  const daysOff = (await upcomingDaysOff(shownCenters.map(c => String(c.id))))
+    .map(d => d.userId === null || d.userId === user.id || access.admin || access.centers.get(d.centerId) === "manager" ? d : { ...d, reason: "" });
+  return { institution, institutions: institutionRows, categories: categoryRows, centers: shownCenters, daysOff, me, deleted: access.admin ? await recentlyDeleted() : null };
 }
 
 /** Administrators: what was deleted in the last 30 days and can still be restored. */
@@ -210,7 +217,7 @@ export async function centerDetail(user: SignedInUser, centerId: string) {
   const access = await accessFor(user);
   await needManagedCenter(access, centerId);
   const db = getDb();
-  const [center] = await db.select({ id: centers.id, institutionId: centers.institutionId, name: centers.name, code: centers.code, city: centers.city, address: centers.address, phone: centers.phone, active: centers.active, logoHash: centers.logoHash, theme: centers.theme })
+  const [center] = await db.select({ id: centers.id, institutionId: centers.institutionId, name: centers.name, code: centers.code, city: centers.city, address: centers.address, phone: centers.phone, active: centers.active, logoHash: centers.logoHash, theme: centers.theme, callDays: centers.callDays, callWindows: centers.callWindows })
     .from(centers).where(eq(centers.id, centerId)).limit(1);
   const categoryRows = await db.select({ id: categories.id, name: categories.name, active: categories.active }).from(categories)
     .where(eq(categories.centerId, centerId)).orderBy(categories.position, categories.name);
@@ -220,7 +227,7 @@ export async function centerDetail(user: SignedInUser, centerId: string) {
   const staff = await db.select({ id: users.id, name: users.fullName, email: users.email, phone: users.phone, role: staffCenters.role, lastSignInAt: users.lastSignInAt, mustChangePassword: users.mustChangePassword, active: users.active, deactivatedAt: users.deactivatedAt })
     .from(staffCenters).innerJoin(users, eq(users.id, staffCenters.userId))
     .where(eq(staffCenters.centerId, centerId)).orderBy(staffCenters.role, users.fullName);
-  return { center, categories: categoryRows, tiers, staff: staff.map(s => ({ ...s, me: s.id === user.id })), canManageManagers: access.admin };
+  return { center, categories: categoryRows, tiers, staff: staff.map(s => ({ ...s, me: s.id === user.id })), daysOff: await upcomingDaysOff([centerId]), canManageManagers: access.admin };
 }
 
 /** A center's logo: administrators any center's, staff only those of the centers they work at. */
@@ -255,6 +262,9 @@ export type OrgChange =
   | { action: "logo"; centerId: string; data: string | null }
   | { action: "theme"; centerId: string; theme: ThemeKey }
   | { action: "categories"; centerId: string; items: CategoryItem[] }
+  | { action: "call_hours"; centerId: string; days: number[]; windows: CallWindow[] }
+  | { action: "day_off_add"; centerId: string; userId: number | null; from: string; to: string; reason: string }
+  | { action: "day_off_remove"; centerId: string; id: string }
   | ({ action: "center"; id: string; active: boolean } & CenterFields)
   | { action: "delete"; kind: "center" | "institution"; id: string; confirm: string }
   | { action: "restore"; kind: "center" | "institution"; id: string }
@@ -268,7 +278,7 @@ export type OrgChange =
 type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
 /** Applies one change. Answers with what the screen should show next; a new or reset password comes back once, here. */
-export async function orgUpdate(user: SignedInUser, change: OrgChange): Promise<{ password?: string; id?: string; centerId?: string }> {
+export async function orgUpdate(user: SignedInUser, change: OrgChange): Promise<{ password?: string; id?: string; centerId?: string; moved?: number }> {
   const access = await accessFor(user);
   const db = getDb();
   const adminOnly = () => { if (!access.admin) throw new AppError("Only an administrator can do this.", 403); };
@@ -311,7 +321,7 @@ export async function orgUpdate(user: SignedInUser, change: OrgChange): Promise<
       return {};
     }
     case "categories": {
-      adminOnly();
+      // The center's manager or an administrator (design option A, 8 Dec).
       const centerId = await needManagedCenter(access, change.centerId);
       uniqueNames(change.items.map(i => i.name));
       await db.transaction(async tx => {
@@ -332,6 +342,18 @@ export async function orgUpdate(user: SignedInUser, change: OrgChange): Promise<
           else await tx.insert(categories).values({ id: newId(), centerId, name: item.name, active: item.active, position, createdAt: now() });
         }
       });
+      return {};
+    }
+    case "call_hours": {
+      return saveCallHours(user, await needManagedCenter(access, change.centerId), change);
+    }
+    case "day_off_add": {
+      const centerId = await needManagedCenter(access, change.centerId);
+      const added = await addDayOff(user, centerId, change);
+      return { id: added.id, moved: added.moved };
+    }
+    case "day_off_remove": {
+      await removeDayOff(await needManagedCenter(access, change.centerId), change.id);
       return {};
     }
     case "center": {

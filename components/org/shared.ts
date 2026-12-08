@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { ThemeKey } from "@/lib/themes";
+import { calendarWith, type CallWindow, type Calendar, type DayOff } from "@/lib/enquiry-schedule";
 
 /** What /api/org answers: cut on the server to what this person may see. */
 export type Institution = { id: string; name: string; shortName: string; phone?: string; email?: string; address?: string; gstNo?: string };
@@ -12,6 +13,8 @@ export type Org = {
   /** Each center's categories (staff: only the active ones of their own centers). */
   categories: Array<{ id: string; centerId: string; name: string; active: boolean }>;
   centers: CenterSummary[];
+  /** Closed days and staff absences that haven't ended, at the centers this person sees. */
+  daysOff: DayOff[];
   me: { admin: boolean; manages: boolean };
   /** Administrators: deleted in the last `days` days, still restorable. */
   deleted: null | {
@@ -26,13 +29,16 @@ export type CenterSummary = {
   logoHash: string | null;
   /** Its colour theme (lib/themes.ts). */
   theme: ThemeKey;
+  /** When the center takes calls (lib/enquiry-schedule.ts Calendar). */
+  callDays?: number[]; callWindows?: CallWindow[];
   /** The ad account the center sends to (administrators only). */
   metaStore?: string | null;
   // Only for those who manage the center.
   city?: string; active?: boolean; staff?: number; managers?: number; tiers?: number;
 };
 export type CenterDetail = {
-  center: { id: string; institutionId: string; name: string; code: string; city: string; address: string; phone: string; active: boolean; logoHash: string | null; theme: ThemeKey };
+  center: { id: string; institutionId: string; name: string; code: string; city: string; address: string; phone: string; active: boolean; logoHash: string | null; theme: ThemeKey; callDays: number[]; callWindows: CallWindow[] };
+  daysOff: DayOff[];
   categories: Array<{ id: string; name: string; active: boolean }>;
   tiers: Array<{ id: string; label: string; minValue: number }>;
   staff: Array<{ id: number; name: string; email: string; phone: string | null; role: "manager" | "sales"; lastSignInAt: string | null; mustChangePassword: boolean; active: boolean; deactivatedAt: string | null; me: boolean }>;
@@ -52,18 +58,29 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
 
 /** Saves one change. A new or reset password comes back here, once. */
 export async function orgSave(change: OrgChange) {
-  const result = await call<{ password?: string; id?: string; centerId?: string }>("/api/org", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) });
+  const result = await call<{ password?: string; id?: string; centerId?: string; moved?: number }>("/api/org", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) });
   orgChanged();
   return result;
 }
 export const loadCenter = (id: string) => call<{ detail: CenterDetail }>(`/api/org?center=${encodeURIComponent(id)}`).then(r => r.detail);
 
-/** One request for the whole app, shared by every screen, until something is saved. */
+/** One request for the whole app, shared by every screen, until something is saved or it gets old. */
 let orgRequest: Promise<Org | null> | null = null;
-const loadOrg = () => (orgRequest ??= call<{ org: Org }>("/api/org").then(r => r.org).catch(() => { orgRequest = null; return null; }));
+let orgLoadedAt = 0;
+const loadOrg = () => (orgRequest ??= (orgLoadedAt = Date.now(), call<{ org: Org }>("/api/org").then(r => r.org).catch(() => { orgRequest = null; return null; })));
 export function orgChanged() { orgRequest = null; window.dispatchEvent(new Event("org-changed")); }
+/**
+ * Call hours and days off another manager saved reach this device when it asks again: before scheduling a call
+ * (outcome window, new enquiry) and when the app comes back to the front, once the copy is over 5 minutes old. One
+ * small request then, rather than one on every pulse.
+ */
+const orgMaxAge = 5 * 60_000;
+export function refreshOrgIfOld() { if (orgRequest && Date.now() - orgLoadedAt > orgMaxAge) orgChanged(); }
 // Signing in or out (sessionChanged) may mean someone else: their own org data is fetched, never the last person's.
-if (typeof window !== "undefined") window.addEventListener("app-session", () => { orgRequest = null; });
+if (typeof window !== "undefined") {
+  window.addEventListener("app-session", () => { orgRequest = null; });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshOrgIfOld(); });
+}
 
 export function useOrg() {
   const [org, setOrg] = useState<Org | null>(null);
@@ -81,6 +98,11 @@ export function useOrg() {
 export const logoUrl = (hash: string, centerId: string) => `/api/org/logo?c=${centerId}&v=${hash}`;
 /** A center's categories. */
 export const categoriesOf = (org: Org, centerId: string | undefined) => org.categories.filter(c => c.centerId === centerId);
+/** The calendar an enquiry's calls follow: its center's hours and closed days, and its handler's days away. */
+export function calendarFor(org: Org | null, centerId?: string | null, ownerId?: string | number | null): Calendar {
+  const center = org?.centers.find(c => c.id === centerId);
+  return calendarWith(center?.callDays && center.callWindows ? { days: center.callDays, windows: center.callWindows } : undefined, org?.daysOff ?? [], centerId, ownerId);
+}
 export const rupees = (value: number) => "₹" + value.toLocaleString("en-IN");
 export const field = "h-11 text-base sm:text-sm";
 export const errorText = (error: unknown, fallback = "Couldn't save.") => error instanceof Error ? error.message : fallback;

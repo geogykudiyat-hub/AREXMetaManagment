@@ -1,11 +1,13 @@
 "use client";
-import { FormEvent, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
 import type { SessionUser } from "@/components/use-session";
 import { cleanPhone, enq, enquiryNo, sources } from "@/components/enquiries/shared";
-import { useOrg } from "@/components/org/shared";
+import { calendarFor, refreshOrgIfOld, categoriesOf, useOrg } from "@/components/org/shared";
+import { istDate, slotFrom } from "@/lib/enquiry-schedule";
+import { CategoryPicker, splitProducts } from "@/components/enquiries/category-picker";
 
 const field = "h-11 text-base sm:text-sm";
 /** A new chat should get a reply within 30 minutes; after that it shows as overdue. */
@@ -18,8 +20,8 @@ export function NewEnquiry({ user, staff, onClose, onCreated, onOpen }: { user: 
   // One key per form: pressing Save twice, or on a slow connection, still makes only one enquiry.
   const requestKey = useRef(crypto.randomUUID());
   const [phone, setPhone] = useState(""); const [name, setName] = useState("");
-  const [source, setSource] = useState("AD"); const [category, setCategory] = useState("");
-  const [product, setProduct] = useState(""); const [size, setSize] = useState("");
+  const [source, setSource] = useState("AD"); const [categories, setCategories] = useState<string[]>([]);
+  const [products, setProducts] = useState("");
   const [owner, setOwner] = useState(String(user.id));
   const [busy, setBusy] = useState(false); const [problem, setProblem] = useState("");
   const [taken, setTaken] = useState<{ id: string; no: number; owner?: string } | null>(null);
@@ -27,11 +29,15 @@ export function NewEnquiry({ user, staff, onClose, onCreated, onOpen }: { user: 
   // The center it is registered to. Administrators register for every institution (inside the one they chose);
   // staff for their own centers. With one center to choose from, it is used without asking.
   const org = useOrg();
+  // Hours and days off saved elsewhere since this device last asked.
+  useEffect(() => { refreshOrgIfOld(); }, []);
   const centers = (org?.centers ?? []).filter(c => c.active !== false);
   const [centerId, setCenterId] = useState("");
   const chosenCenter = centers.length === 1 ? centers[0].id : centerId;
   const institutionName = (id: string) => org?.institutions.find(i => i.id === id)?.name ?? "";
   const manyInstitutions = new Set(centers.map(c => c.institutionId)).size > 1;
+  // The categories the chosen center's manager set up (Setup → the center → Categories).
+  const centerCategories = org && chosenCenter ? categoriesOf(org, chosenCenter).filter(c => c.active).map(c => c.name) : [];
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -41,10 +47,13 @@ export function NewEnquiry({ user, staff, onClose, onCreated, onOpen }: { user: 
     setBusy(true); setProblem(""); setTaken(null);
     try {
       const id = crypto.randomUUID(); const now = Date.now();
+      // On a day off (the center closed, or the person handling it away), the first call is the next open day's.
+      const cal = calendarFor(org, chosenCenter, owner);
+      const start = cal.off?.includes(istDate(now)) ? slotFrom(now, cal).start : now;
       const result = await enq<Created>("enq_create", {
-        row: { id, request_key: requestKey.current, phone: number, name: name.trim(), source, categories: category.trim() ? [category.trim()] : [], owner_id: owner, center_id: chosenCenter || undefined,
-          track: "new", due_at: new Date(now).toISOString(), due_end: new Date(now + replyWithinMs).toISOString() },
-        items: product.trim() ? [{ id: crypto.randomUUID(), name: product.trim(), size: size.trim(), category: category.trim() }] : [],
+        row: { id, request_key: requestKey.current, phone: number, name: name.trim(), source, categories: categories.filter(c => centerCategories.includes(c)), owner_id: owner, center_id: chosenCenter || undefined,
+          track: "new", due_at: new Date(start).toISOString(), due_end: new Date(start + replyWithinMs).toISOString() },
+        items: splitProducts(products).map(name => ({ id: crypto.randomUUID(), name })),
         events: [["Added", sources[source]]],
       });
       if (result.taken && result.id && result.no) { setTaken({ id: result.id, no: result.no, owner: result.owner }); return; }
@@ -67,7 +76,7 @@ export function NewEnquiry({ user, staff, onClose, onCreated, onOpen }: { user: 
         <Input value={name} onChange={event => setName(event.target.value)} maxLength={80} placeholder="Priya" className={field} />
       </label>
       {centers.length > 1 && <label className="grid gap-1.5 text-sm font-medium">Center
-        <select required value={centerId} onChange={event => { setCenterId(event.target.value); setProblem(""); }} className="h-11 rounded-md border border-input bg-surface px-3 text-base sm:text-sm">
+        <select required value={centerId} onChange={event => { setCenterId(event.target.value); setCategories([]); setProblem(""); }} className="h-11 rounded-md border border-input bg-surface px-3 text-base sm:text-sm">
           <option value="" disabled>Choose the center it&apos;s for</option>
           {manyInstitutions
             ? [...new Set(centers.map(c => c.institutionId))].map(i => <optgroup key={i} label={institutionName(i)}>
@@ -79,14 +88,11 @@ export function NewEnquiry({ user, staff, onClose, onCreated, onOpen }: { user: 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.entries(sources).map(([value, label]) => <button key={value} type="button" aria-pressed={source === value} onClick={() => setSource(value)}
           className={`h-11 rounded-xl border text-sm font-medium ${source === value ? "border-brand bg-brand text-white" : "hover:bg-brand-softer"}`}>{label}</button>)}</div>
       </fieldset>
-      <div className="grid gap-3 sm:grid-cols-[1fr_96px]">
-        <label className="grid gap-1.5 text-sm font-medium">Product asked about <span className="text-xs font-normal text-slate-500">Optional</span>
-          <Input value={product} onChange={event => setProduct(event.target.value)} maxLength={120} placeholder="Blue cotton frock" className={field} /></label>
-        <label className="grid gap-1.5 text-sm font-medium">Size <span className="text-xs font-normal text-slate-500">&nbsp;</span>
-          <Input value={size} onChange={event => setSize(event.target.value)} maxLength={20} placeholder="4Y" className={field} /></label>
-      </div>
-      <label className="grid gap-1.5 text-sm font-medium">Category <span className="text-xs font-normal text-slate-500">Optional</span>
-        <Input value={category} onChange={event => setCategory(event.target.value)} maxLength={40} placeholder="Frocks" className={field} /></label>
+      <CategoryPicker options={centerCategories} value={categories} onChange={setCategories} label="Category they want"
+        disabledText={centers.length > 1 && !chosenCenter ? "Choose the center first" : undefined} />
+      <label className="grid gap-1.5 text-sm font-medium">Products asked for <span className="text-xs font-normal text-slate-500">Optional · type them as they say them, one per line or with commas</span>
+        <textarea value={products} onChange={event => setProducts(event.target.value)} rows={2} maxLength={1000} placeholder="Gold chain 22 g, ruby earrings"
+          className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:text-sm" /></label>
       {admin && staff.size > 1 && <label className="grid gap-1.5 text-sm font-medium">Handled by
         <select value={owner} onChange={event => setOwner(event.target.value)} className="h-11 rounded-md border border-input bg-surface px-3 text-base sm:text-sm">
           {[...staff].map(([staffId, staffName]) => <option key={staffId} value={staffId}>{staffName}</option>)}</select></label>}

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, customType, foreignKey, index, integer, pgSchema, primaryKey, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, customType, date, foreignKey, index, integer, jsonb, pgSchema, primaryKey, serial, smallint, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 // Each part of the app has its own schema (folder) in Postgres; `public` stays empty. Add new modules the same way and
 // list the schema in db/lock-data-api.sql and db/index.ts.
@@ -129,6 +129,10 @@ export const centers = orgSchema.table("centers", {
   logoHash: text("logo_hash"),
   // The colour theme its manager chose (lib/themes.ts). Everyone working at the center sees the app in it.
   theme: text("theme").notNull().default("navy"),
+  // When it takes calls (lib/enquiry-schedule.ts Calendar): days 0 Sunday … 6 Saturday, parts of the day in minutes.
+  callDays: smallint("call_days").array().notNull().default(sql`'{1,2,3,4,5,6}'`),
+  callWindows: jsonb("call_windows").$type<Array<{ name: string; from: number; to: number }>>().notNull()
+    .default(sql`'[{"name":"Morning","from":540,"to":720},{"name":"Afternoon","from":720,"to":900},{"name":"Evening","from":900,"to":1080}]'`),
   // Deleted: also closed (active = false), hidden everywhere, restorable for 30 days. The row stays so past sales keep it.
   deletedAt: text("deleted_at"),
 }, table => [uniqueIndex("uq_centers_code").on(table.institutionId, sql`lower(${table.code})`).where(sql`${table.deletedAt} is null`)]);
@@ -144,6 +148,22 @@ export const staffCenters = orgSchema.table("staff_centers", {
   primaryKey({ columns: [table.userId, table.centerId] }),
   index("idx_staff_centers_center").on(table.centerId),
   check("ck_staff_centers_role", sql`${table.role} in ('manager', 'sales')`),
+]);
+
+/** A day off: the whole center closed (no user) or one person away. Saving one moves the calls due then (lib/days-off.ts). */
+export const daysOff = orgSchema.table("days_off", {
+  id: text("id").primaryKey(),
+  centerId: text("center_id").notNull().references(() => centers.id, { onDelete: "cascade" }),
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
+  fromDate: date("from_date", { mode: "string" }).notNull(),
+  toDate: date("to_date", { mode: "string" }).notNull(),
+  reason: text("reason").notNull().default(""),
+  moved: integer("moved").notNull().default(0),
+  createdBy: integer("created_by"),
+  createdAt: text("created_at").notNull(),
+}, table => [
+  index("idx_days_off_center").on(table.centerId, table.toDate),
+  check("ck_days_off_range", sql`${table.toDate} >= ${table.fromDate} and ${table.toDate} - ${table.fromDate} <= 60`),
 ]);
 
 /**

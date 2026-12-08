@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, Check, ChevronDown, CircleAlert, Download, Minus, RefreshCw, Search } from "lucide-react";
+import { ArrowRight, Check, CircleAlert, Download, Minus, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,12 +53,11 @@ export function MetaAdsScreen({ view }: { view: MetaView }) {
 
   return <main className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 lg:py-8">
     <div className="flex flex-wrap items-center gap-2">
-      <label className="relative min-w-0 flex-1 sm:flex-none">
+      <label className="w-full sm:w-auto">
         <span className="sr-only">Center</span>
-        <select value={center.id} onChange={e => choose(e.target.value)} className="h-11 w-full appearance-none rounded-xl border border-input bg-surface pr-9 pl-3 text-base font-medium sm:w-80 sm:text-sm">
+        <select value={center.id} onChange={e => choose(e.target.value)} className="h-11 w-full rounded-xl border border-input bg-surface pl-3 text-base font-medium sm:w-80 sm:text-sm">
           {data.centers.map(c => <option key={c.id} value={c.id}>{c.name}{new Set(data.centers.map(x => x.institution)).size > 1 ? ` · ${c.institution}` : ""}</option>)}
         </select>
-        <ChevronDown className="pointer-events-none absolute top-3 right-3 size-5 text-slate-500" aria-hidden />
       </label>
       <span className={cn("rounded-full px-2.5 py-1 text-xs font-medium", center.state === "on" ? "bg-emerald-50 text-emerald-800" : center.state === "off" ? "bg-amber-50 text-amber-900" : "bg-slate-100 text-slate-600")}>
         {center.state === "on" ? `Sending · ${center.account}` : center.state === "off" ? `Switched off · ${center.account}` : center.account ? `${center.account} · not set up` : "No ad account"}

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
+import { moveCalls, type Due } from "@/lib/days-off";
 import { accessFor } from "@/lib/org";
 import { AppError, type SignedInUser } from "@/lib/session";
 
@@ -108,7 +109,11 @@ export async function transferEnquiries(user: SignedInUser, input: { ids: string
       select id, ${me}, 'Transferred', ${detail} from enquiries.enquiries where id in ${ids}`);
     // Staff ids are numbers as text, so a comma list is safe; this reloads every screen that shows them.
     await tx.execute(sql`select enquiries.enq_touch(string_to_array(${owners.join(",")}, ','))`);
-    return { moved: moved.length, center: center.name, person: person.name };
+    // The new center's hours and days off, and the new person's days away: calls that fall outside them move.
+    const due = (await tx.execute(sql`select id, owner_id "ownerId", due_at "dueAt", due_end "dueEnd", (track = 'new' and jsonb_array_length(tries) = 0) fresh from enquiries.enquiries
+      where id in ${ids} and due_at is not null`)) as unknown as Due[];
+    const replanned = await moveCalls(tx, user.id, center.id, due, `Transferred to ${person.name}`);
+    return { moved: moved.length, replanned, center: center.name, person: person.name };
   });
 }
 

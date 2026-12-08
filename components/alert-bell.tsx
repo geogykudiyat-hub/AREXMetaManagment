@@ -8,12 +8,12 @@ import { cn } from "@/lib/utils";
 
 /** What each kind of alert says, and its colour. Team alerts are about someone else's enquiry. */
 export const alertKinds: Record<string, { label: string; dot: string; team?: boolean }> = {
-  new: { label: "New enquiry, not replied yet", dot: "bg-rose-500" },
+  new: { label: "New enquiry, not called yet", dot: "bg-rose-500" },
   loss: { label: "Ask why they didn't buy", dot: "bg-amber-500" },
   stock: { label: "Back in stock", dot: "bg-emerald-500" },
   assigned: { label: "Handed to you", dot: "bg-brand" },
   uncalled: { label: "Not called after 30 minutes", dot: "bg-rose-500", team: true },
-  ready: { label: "Ready to buy, a day overdue", dot: "bg-amber-500", team: true },
+  ready: { label: "Hot lead, a day overdue", dot: "bg-amber-500", team: true },
   review: { label: "Marked for review", dot: "bg-slate-400", team: true },
 };
 

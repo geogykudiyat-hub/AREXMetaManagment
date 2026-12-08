@@ -56,7 +56,7 @@ function range(period: Period, now = Date.now()) {
 
 /* ---------------------------------------------------------------- words */
 
-const stepLabels = ["Asked", "Talked to", "Qualified", "Ready to buy", "Ordering", "Bought"];
+const stepLabels = ["Asked", "Connected", "Qualified", "Hot lead", "Ordering", "Bought"];
 const speedLabels = ["Within 5 min", "5 to 15 min", "15 to 60 min", "Over an hour"];
 const tabTitles: Record<Tab, string> = { why: "Why we lose", products: "Products", sources: "Sources", false: "False enquiries" };
 const rupees = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");

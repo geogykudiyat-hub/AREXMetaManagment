@@ -18,7 +18,7 @@ type Options = {
  * among those of the same institution the person may transfer to (skipped when there is only one); step 2 the person
  * there, with how many open enquiries each already has, and an optional note. The server checks every rule again.
  */
-export function TransferSheet({ ids, label, me, onClose, onDone }: { ids: string[]; label?: number; me: string; onClose: () => void; onDone: (moved: { moved: number; center: string; person: string }) => void }) {
+export function TransferSheet({ ids, label, me, onClose, onDone }: { ids: string[]; label?: number; me: string; onClose: () => void; onDone: (moved: { moved: number; replanned?: number; center: string; person: string }) => void }) {
   const [options, setOptions] = useState<Options | null>(null);
   const [problem, setProblem] = useState("");
   const [centerId, setCenterId] = useState<string | null>(null);

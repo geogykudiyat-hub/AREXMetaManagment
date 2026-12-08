@@ -66,6 +66,8 @@ export async function signOut() {
   signingOut = true;
   // The next person to sign in on this device starts in the AREX colours, not this person's center's.
   applyTheme(null);
+  // A remembered Call tap is this person's (components/enquiries/pending-call.ts).
+  try { localStorage.removeItem("arex-pending-call"); } catch { /* private mode */ }
   await fetch("/api/session", { method: "DELETE" }).catch(() => undefined);
   sessionChanged();
 }
