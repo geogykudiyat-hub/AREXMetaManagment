@@ -9,7 +9,6 @@ const noStore = { headers: { "Cache-Control": "no-store" } };
 const text = (max: number) => z.string().trim().max(max);
 const name = (what: string, max = 80) => z.string().trim().min(1, `Enter the ${what}.`).max(max);
 const phone = text(20).regex(/^[+\d\s-]*$/, "Enter a phone number with digits only.");
-const email = z.union([z.literal(""), z.string().trim().toLowerCase().email("Enter a valid e-mail.").max(120)]);
 const centerId = z.string().uuid();
 const userId = z.number().int().positive();
 const role = z.enum(["manager", "sales"]);
@@ -18,8 +17,12 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date.")
   // A real day: "2026-02-30" parses (it rolls over to 2 March), so the date must come back unchanged.
   .refine(d => !Number.isNaN(Date.parse(d)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d, "Choose a date.");
 
-const institutionFields = { name: name("institution's name"), shortName: text(30), phone, email, address: text(300), gstNo: text(20) };
-const centerFields = z.object({ name: name("center's name"), code: z.string().trim().regex(/^[A-Za-z0-9]{2,8}$/, "Use 2 to 8 letters or digits for the code."), city: text(60), address: text(300), phone });
+// An institution is just its name; everything else is each center's.
+const institutionFields = { name: name("institution's name") };
+const centerFields = z.object({
+  name: name("center's name"), code: z.string().trim().regex(/^[A-Za-z0-9]{2,8}$/, "Use 2 to 8 letters or digits for the code."), city: text(60), address: text(300), phone,
+  gstNo: text(20).regex(/^[A-Za-z0-9]*$/, "Enter the GST number with letters and digits only.").transform(v => v.toUpperCase()),
+});
 // Base64 of a picture already shrunk in the browser; checked again on the server (size and real type).
 const logo = z.string().max(90_000).regex(/^[A-Za-z0-9+/]+=*$/, "That picture couldn't be read.").nullable();
 const person = { name: name("person's name"), email: z.string().trim().toLowerCase().email("Enter a valid e-mail.").max(120), phone };

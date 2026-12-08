@@ -4,7 +4,7 @@ import type { ThemeKey } from "@/lib/themes";
 import { calendarWith, type CallWindow, type Calendar, type DayOff } from "@/lib/enquiry-schedule";
 
 /** What /api/org answers: cut on the server to what this person may see. */
-export type Institution = { id: string; name: string; shortName: string; phone?: string; email?: string; address?: string; gstNo?: string };
+export type Institution = { id: string; name: string };
 export type Org = {
   /** The person's own institution (an administrator's only when there is just one). */
   institution: null | Institution;
@@ -37,7 +37,7 @@ export type CenterSummary = {
   city?: string; active?: boolean; staff?: number; managers?: number; tiers?: number;
 };
 export type CenterDetail = {
-  center: { id: string; institutionId: string; name: string; code: string; city: string; address: string; phone: string; active: boolean; logoHash: string | null; theme: ThemeKey; callDays: number[]; callWindows: CallWindow[] };
+  center: { id: string; institutionId: string; name: string; code: string; city: string; address: string; phone: string; gstNo: string; active: boolean; logoHash: string | null; theme: ThemeKey; callDays: number[]; callWindows: CallWindow[] };
   daysOff: DayOff[];
   categories: Array<{ id: string; name: string; active: boolean }>;
   tiers: Array<{ id: string; label: string; minValue: number }>;

@@ -56,10 +56,10 @@ export function SetupScreen() {
           <div className="flex flex-wrap items-center gap-3">
             <div className="min-w-0 flex-1 basis-56">
               <h3 id={`inst-${inst.id}`} className="truncate text-lg font-bold">{inst.name}</h3>
-              <p className="text-sm text-slate-500">{list.length} {list.length === 1 ? "center" : "centers"}{inst.phone && ` · ${inst.phone}`}</p>
+              <p className="text-sm text-slate-500">{list.length} {list.length === 1 ? "center" : "centers"}</p>
             </div>
             {org.me.admin && <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-              <Button variant="outline" className="h-10 rounded-xl" onClick={() => setOpen({ kind: "details", institution: inst })}><Pencil />Details</Button>
+              <Button variant="outline" className="h-10 rounded-xl" onClick={() => setOpen({ kind: "details", institution: inst })}><Pencil />Rename</Button>
               <Button variant="outline" className="h-10 rounded-xl" onClick={() => setOpen({ kind: "add", institution: inst })}><Plus />Add center</Button>
               <Button variant="outline" aria-label={`Delete ${inst.name}`} className="h-10 rounded-xl text-rose-700 hover:bg-rose-50" onClick={() => setOpen({ kind: "delete", institution: inst })}><Trash2 /><span className="sm:hidden lg:inline">Delete</span></Button>
             </div>}
@@ -132,21 +132,15 @@ function RecentlyDeleted({ deleted }: { deleted: NonNullable<Org["deleted"]> }) 
 }
 
 function InstitutionSheet({ institution: i, onClose }: { institution: Institution; onClose: () => void }) {
-  const [v, setV] = useState({ name: i.name, shortName: i.shortName, phone: i.phone ?? "", email: i.email ?? "", address: i.address ?? "", gstNo: i.gstNo ?? "" });
+  const [name, setName] = useState(i.name);
   const [busy, setBusy] = useState(false); const [problem, setProblem] = useState("");
-  const set = (key: keyof typeof v) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => { setV({ ...v, [key]: event.target.value }); setProblem(""); };
-  return <Sheet title="Institution details" onClose={onClose}>
+  return <Sheet title="Institution name" onClose={onClose}>
     <form className="space-y-4" onSubmit={async event => {
       event.preventDefault(); setBusy(true);
-      try { await orgSave({ action: "institution", id: i.id, ...v }); toast.success("Saved"); onClose(); } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }
+      try { await orgSave({ action: "institution", id: i.id, name }); toast.success("Saved"); onClose(); } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }
     }}>
-      <label className="grid gap-1.5 text-sm font-medium">Name<Input required autoFocus maxLength={80} value={v.name} onChange={set("name")} placeholder="AREX Kids" className={field} /></label>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="grid gap-1.5 text-sm font-medium">Phone<Input type="tel" inputMode="tel" maxLength={20} value={v.phone} onChange={set("phone")} placeholder="98765 43210" className={field} /></label>
-        <label className="grid gap-1.5 text-sm font-medium">E-mail<Input type="email" maxLength={120} value={v.email} onChange={set("email")} placeholder="hello@arex.in" className={field} /></label>
-      </div>
-      <label className="grid gap-1.5 text-sm font-medium">Address<textarea maxLength={300} rows={3} value={v.address} onChange={set("address")} className="rounded-md border border-input px-3 py-2 text-base sm:text-sm" /></label>
-      <label className="grid gap-1.5 text-sm font-medium">GST number <span className="text-xs font-normal text-slate-500">Optional</span><Input maxLength={20} value={v.gstNo} onChange={set("gstNo")} placeholder="32ABCDE1234F1Z5" className={cn(field, "uppercase")} /></label>
+      <label className="grid gap-1.5 text-sm font-medium">Name<Input required autoFocus maxLength={80} value={name} onChange={event => { setName(event.target.value); setProblem(""); }} placeholder="AREX Kids" className={field} /></label>
+      <p className="text-sm text-slate-600">Phone, address and GST number are kept for each center, on the center&apos;s Details tab.</p>
       <Problem text={problem} />
       <Button type="submit" disabled={busy} className="h-11 w-full rounded-xl text-[15px] font-semibold">{busy ? "Saving…" : "Save"}</Button>
     </form>

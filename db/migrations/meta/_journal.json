@@ -141,6 +141,13 @@
       "when": 1796770000000,
       "tag": "0019_split_by_center",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796780000000,
+      "tag": "0020_institution_name_only",
+      "breakpoints": true
     }
   ]
 }

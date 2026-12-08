@@ -93,15 +93,10 @@ export const trustedDevices = signInSchema.table("trusted_devices", {
 
 /* ------------------------------------------------------------------ institutions, centers and staff (schema org) */
 
-/** A business: its name and contact details, and its centers. Logo and categories belong to each center. */
+/** A business: just its name, and its centers. Contact details, GST number, logo and categories belong to each center. */
 export const institutions = orgSchema.table("institutions", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
-  shortName: text("short_name").notNull().default(""),
-  phone: text("phone").notNull().default(""),
-  email: text("email").notNull().default(""),
-  address: text("address").notNull().default(""),
-  gstNo: text("gst_no").notNull().default(""),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
   // Deleted: hidden everywhere, restorable for 30 days (its centers are deleted with it).
@@ -127,6 +122,8 @@ export const centers = orgSchema.table("centers", {
   city: text("city").notNull().default(""),
   address: text("address").notNull().default(""),
   phone: text("phone").notNull().default(""),
+  // Optional, as the center's own (8 Dec 2026: GST number is per center, not per institution).
+  gstNo: text("gst_no").notNull().default(""),
   active: boolean("active").notNull().default(true),
   createdAt: text("created_at").notNull(),
   // A small WebP or PNG (at most 64 KB, longest side 256 px), served with a long cache keyed by logo_hash. None: the app's logo.

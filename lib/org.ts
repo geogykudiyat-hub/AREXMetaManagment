@@ -155,9 +155,7 @@ export async function orgOverview(user: SignedInUser) {
   const view = access.admin ? viewOf(user) : null;
 
   const institutionRows = await db.select({
-    id: institutions.id, name: institutions.name, shortName: institutions.shortName,
-    // Contact details are for administrators: they are the only ones who edit them.
-    ...(access.admin ? { phone: institutions.phone, email: institutions.email, address: institutions.address, gstNo: institutions.gstNo } : {}),
+    id: institutions.id, name: institutions.name,
   }).from(institutions).where(and(isNull(institutions.deletedAt), scope ? eq(institutions.id, scope) : view ? eq(institutions.id, view.institutionId) : undefined)).orderBy(institutions.name);
   // The menu shows an institution's name: a person's own, or the one an administrator chose (or their only one).
   const institution = institutionRows.length === 1 ? institutionRows[0] : null;
@@ -217,7 +215,7 @@ export async function centerDetail(user: SignedInUser, centerId: string) {
   const access = await accessFor(user);
   await needManagedCenter(access, centerId);
   const db = getDb();
-  const [center] = await db.select({ id: centers.id, institutionId: centers.institutionId, name: centers.name, code: centers.code, city: centers.city, address: centers.address, phone: centers.phone, active: centers.active, logoHash: centers.logoHash, theme: centers.theme, callDays: centers.callDays, callWindows: centers.callWindows })
+  const [center] = await db.select({ id: centers.id, institutionId: centers.institutionId, name: centers.name, code: centers.code, city: centers.city, address: centers.address, phone: centers.phone, gstNo: centers.gstNo, active: centers.active, logoHash: centers.logoHash, theme: centers.theme, callDays: centers.callDays, callWindows: centers.callWindows })
     .from(centers).where(eq(centers.id, centerId)).limit(1);
   const categoryRows = await db.select({ id: categories.id, name: categories.name, active: categories.active }).from(categories)
     .where(eq(categories.centerId, centerId)).orderBy(categories.position, categories.name);
@@ -249,8 +247,9 @@ export async function staffNames(user: SignedInUser) {
 /* ---------------------------------------------------------------- changing */
 
 type Person = { name: string; email: string; phone: string };
-type CenterFields = { name: string; code: string; city: string; address: string; phone: string };
-type InstitutionFields = { name: string; shortName: string; phone: string; email: string; address: string; gstNo: string };
+type CenterFields = { name: string; code: string; city: string; address: string; phone: string; gstNo: string };
+/** An institution is just its name (8 Dec 2026): contact details and GST number belong to each center. */
+type InstitutionFields = { name: string };
 type CategoryItem = { id?: string; name: string; active: boolean };
 /** A new center with everything it needs: its logo (base64, optional), categories and manager. */
 export type NewCenter = { center: CenterFields; logo: string | null; categories: string[]; manager: Person };
@@ -284,8 +283,7 @@ export async function orgUpdate(user: SignedInUser, change: OrgChange): Promise<
   const adminOnly = () => { if (!access.admin) throw new AppError("Only an administrator can do this.", 403); };
   switch (change.action) {
     case "institution": {
-      const { name, shortName, phone, email, address, gstNo } = change;
-      await db.update(institutions).set({ name, shortName, phone, email, address, gstNo, updatedAt: now() }).where(eq(institutions.id, await needAdminOf(access, change.id)));
+      await db.update(institutions).set({ name: change.name, updatedAt: now() }).where(eq(institutions.id, await needAdminOf(access, change.id)));
       return {};
     }
     case "institution_setup": {
@@ -296,7 +294,7 @@ export async function orgUpdate(user: SignedInUser, change: OrgChange): Promise<
       const at = now();
       const institutionId = newId();
       return db.transaction(async tx => {
-        await tx.insert(institutions).values({ id: institutionId, ...change.institution, createdAt: at, updatedAt: at });
+        await tx.insert(institutions).values({ id: institutionId, name: change.institution.name, createdAt: at, updatedAt: at });
         const made = await createCenter(tx, user, institutionId, change, logo);
         return { id: institutionId, ...made };
       });
@@ -359,7 +357,7 @@ export async function orgUpdate(user: SignedInUser, change: OrgChange): Promise<
     case "center": {
       adminOnly();
       const institutionId = await institutionOf(change.id);
-      const values = { name: change.name, code: change.code.toUpperCase(), city: change.city, address: change.address, phone: change.phone, active: change.active };
+      const values = { name: change.name, code: change.code.toUpperCase(), city: change.city, address: change.address, phone: change.phone, gstNo: change.gstNo.toUpperCase(), active: change.active };
       try {
         const updated = await db.update(centers).set(values).where(and(eq(centers.id, change.id), eq(centers.institutionId, institutionId))).returning({ id: centers.id });
         if (!updated.length) throw new AppError("This center no longer exists.", 404);
@@ -488,7 +486,7 @@ async function createCenter(tx: Tx, user: SignedInUser, institutionId: string, i
   const centerId = newId();
   const at = now();
   try {
-    await tx.insert(centers).values({ id: centerId, institutionId, ...input.center, code: input.center.code.toUpperCase(), active: true, createdAt: at,
+    await tx.insert(centers).values({ id: centerId, institutionId, ...input.center, code: input.center.code.toUpperCase(), gstNo: input.center.gstNo.toUpperCase(), active: true, createdAt: at,
       logo: logo?.bytes ?? null, logoType: logo?.type ?? null, logoHash: logo?.hash ?? null });
   } catch (e) { throw uniqueAs(e, "Another center of this institution already uses this code."); }
   await tx.insert(categories).values(input.categories.map((name, position) => ({ id: newId(), centerId, name, position, active: true, createdAt: at })));

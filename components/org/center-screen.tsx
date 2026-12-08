@@ -170,7 +170,7 @@ export function CenterScreen({ id }: { id: string }) {
 /** Details tab: the center's logo and contact details. Administrators edit them and change the logo. */
 function CenterCard({ detail, logo, onEdit, onLogo }: { detail: CenterDetail; logo: string | null; onEdit: () => void; onLogo: () => void }) {
   const { center } = detail;
-  const rows: Array<[string, string]> = [["Name", center.name], ["Code", center.code], ["City", center.city], ["Phone", center.phone], ["Address", center.address], ["Status", center.active ? "Open" : "Closed for now"]];
+  const rows: Array<[string, string]> = [["Name", center.name], ["Code", center.code], ["City", center.city], ["Phone", center.phone], ["Address", center.address], ["GST number", center.gstNo], ["Status", center.active ? "Open" : "Closed for now"]];
   return <section aria-labelledby="center-title" className="rounded-2xl border bg-surface p-4 sm:p-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <h3 id="center-title" className="text-lg font-bold">Center</h3>

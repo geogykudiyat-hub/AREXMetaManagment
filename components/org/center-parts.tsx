@@ -123,10 +123,10 @@ export function CategoriesSheet({ centerId, centerName, categories, onClose }: {
 }
 
 /** Changes a center's details, or closes it for now. Administrators only. */
-export function CenterSheet({ center, onClose }: { center: { id: string; name: string; code: string; city: string; address: string; phone: string; active: boolean }; onClose: () => void }) {
-  const [v, setV] = useState({ name: center.name, code: center.code, city: center.city, address: center.address, phone: center.phone, active: center.active });
+export function CenterSheet({ center, onClose }: { center: { id: string; name: string; code: string; city: string; address: string; phone: string; gstNo: string; active: boolean }; onClose: () => void }) {
+  const [v, setV] = useState({ name: center.name, code: center.code, city: center.city, address: center.address, phone: center.phone, gstNo: center.gstNo, active: center.active });
   const [busy, setBusy] = useState(false); const [problem, setProblem] = useState("");
-  const set = (key: "name" | "code" | "city" | "address" | "phone") => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => { setV({ ...v, [key]: event.target.value }); setProblem(""); };
+  const set = (key: keyof CenterValues) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => { setV({ ...v, [key]: event.target.value }); setProblem(""); };
   return <Sheet title="Center details" onClose={onClose}>
     <form className="space-y-4" onSubmit={async event => {
       event.preventDefault(); setBusy(true);
@@ -140,8 +140,8 @@ export function CenterSheet({ center, onClose }: { center: { id: string; name: s
   </Sheet>;
 }
 
-export type CenterValues = { name: string; code: string; city: string; address: string; phone: string };
-/** Name, code, city, phone and address of a center. Two columns from tablet width. */
+export type CenterValues = { name: string; code: string; city: string; address: string; phone: string; gstNo: string };
+/** Name, code, city, phone, address and GST number of a center. Two columns from tablet width. */
 export function CenterFields({ v, set, autoFocus = true }: { v: CenterValues; set: (key: keyof CenterValues) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void; autoFocus?: boolean }) {
   return <>
     <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-3 sm:gap-4">
@@ -153,6 +153,7 @@ export function CenterFields({ v, set, autoFocus = true }: { v: CenterValues; se
       <label className="grid gap-1.5 text-sm font-medium">Phone<Input type="tel" inputMode="tel" maxLength={20} value={v.phone} onChange={set("phone")} placeholder="98765 43210" className={field} /></label>
     </div>
     <label className="grid gap-1.5 text-sm font-medium">Address <span className="text-xs font-normal text-slate-500">Optional</span><textarea maxLength={300} rows={2} value={v.address} onChange={set("address")} className="rounded-md border border-input px-3 py-2 text-base sm:text-sm" /></label>
+    <label className="grid gap-1.5 text-sm font-medium">GST number <span className="text-xs font-normal text-slate-500">Optional</span><Input maxLength={20} value={v.gstNo} onChange={set("gstNo")} placeholder="32ABCDE1234F1Z5" autoCapitalize="characters" className={cn(field, "uppercase")} /></label>
   </>;
 }
 

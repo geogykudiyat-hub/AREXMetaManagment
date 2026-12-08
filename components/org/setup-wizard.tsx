@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
  */
 type Draft = {
   step: number;
-  institution: { name: string; shortName: string; phone: string; email: string; address: string; gstNo: string };
+  institution: { name: string };
   center: CenterValues;
   logo: string | null;
   categories: ReturnType<typeof asCategoryItems>;
@@ -26,8 +26,8 @@ type Draft = {
 };
 const empty = (): Draft => ({
   step: 0,
-  institution: { name: "", shortName: "", phone: "", email: "", address: "", gstNo: "" },
-  center: { name: "", code: "", city: "", address: "", phone: "" },
+  institution: { name: "" },
+  center: { name: "", code: "", city: "", address: "", phone: "", gstNo: "" },
   logo: null, categories: [], manager: { name: "", email: "", phone: "" },
 });
 const emailOk = (text: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text.trim());
@@ -35,7 +35,8 @@ const emailOk = (text: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text.trim())
 export function SetupWizard({ org, institution, onClose }: { org: Org; institution?: { id: string; name: string }; onClose: () => void }) {
   const key = `arex-setup:${institution?.id ?? "new"}`;
   const [d, setD] = useState<Draft>(() => {
-    try { const saved = sessionStorage.getItem(key); if (saved) return { ...empty(), ...JSON.parse(saved) }; } catch { /* nothing saved */ }
+    // A draft saved before 8 Dec 2026 may hold the old institution fields: only the name is kept.
+    try { const saved = sessionStorage.getItem(key); if (saved) { const old = JSON.parse(saved); return { ...empty(), ...old, institution: { name: old.institution?.name ?? "" }, center: { ...empty().center, ...old.center } }; } } catch { /* nothing saved */ }
     return empty();
   });
   const [problem, setProblem] = useState("");
@@ -48,7 +49,7 @@ export function SetupWizard({ org, institution, onClose }: { org: Org; instituti
     return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
   }, [onClose]);
 
-  const steps = [...(institution ? [] : ["Institution details"]), "Center", "Logo and categories", "Manager", "Check and create"];
+  const steps = [...(institution ? [] : ["Institution name"]), "Center", "Logo and categories", "Manager", "Check and create"];
   const offset = institution ? 1 : 0; // step numbers below always count the institution step
   const at = Math.min(d.step, steps.length - 1);
   const kind = at + offset;
@@ -60,7 +61,6 @@ export function SetupWizard({ org, institution, onClose }: { org: Org; instituti
   /** What stops a step from being finished, if anything. */
   const blocker = (k: number) => {
     if (k === 0 && !d.institution.name.trim()) return "Enter the institution's name.";
-    if (k === 0 && d.institution.email.trim() && !emailOk(d.institution.email)) return "Enter a valid e-mail for the institution, or leave it empty.";
     if (k === 1 && !d.center.name.trim()) return "Enter the center's name.";
     if (k === 1 && !/^[A-Za-z0-9]{2,8}$/.test(d.center.code.trim())) return "Give the center a code of 2 to 8 letters or digits, like KOC.";
     if (k === 2 && !d.categories.some(c => c.name.trim())) return "Add at least one category.";
@@ -119,14 +119,9 @@ export function SetupWizard({ org, institution, onClose }: { org: Org; instituti
       <main className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 lg:py-10">
           {done ? <Done password={done.password} manager={d.manager.name} centerId={done.centerId} centerName={centerName} onClose={onClose} /> : <>
-          {kind === 0 && <Step title="Institution details" hint="Its name and how to reach it. Logos and categories belong to each center, next.">
-            <label className="grid gap-1.5 text-sm font-medium">Name<Input autoFocus maxLength={80} value={d.institution.name} onChange={setIn("institution")("name")} placeholder="AREX Kids" className={field} /></label>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="grid gap-1.5 text-sm font-medium">Phone<Input type="tel" inputMode="tel" maxLength={20} value={d.institution.phone} onChange={setIn("institution")("phone")} placeholder="98765 43210" className={field} /></label>
-              <label className="grid gap-1.5 text-sm font-medium">E-mail<Input type="email" maxLength={120} value={d.institution.email} onChange={setIn("institution")("email")} placeholder="hello@arex.in" className={field} /></label>
-            </div>
-            <label className="grid gap-1.5 text-sm font-medium">Address <span className="text-xs font-normal text-slate-500">Optional</span><textarea maxLength={300} rows={2} value={d.institution.address} onChange={setIn("institution")("address")} className="rounded-md border border-input px-3 py-2 text-base sm:text-sm" /></label>
-            <label className="grid gap-1.5 text-sm font-medium">GST number <span className="text-xs font-normal text-slate-500">Optional</span><Input maxLength={20} value={d.institution.gstNo} onChange={setIn("institution")("gstNo")} placeholder="32ABCDE1234F1Z5" className={cn(field, "uppercase")} /></label>
+          {kind === 0 && <Step title="Institution name" hint="The business's name. Phone, address, GST number, logo and categories belong to each center, next.">
+            <label className="grid gap-1.5 text-sm font-medium">Name<Input autoFocus maxLength={80} value={d.institution.name} onChange={setIn("institution")("name")}
+              onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); next(); } }} enterKeyHint="next" placeholder="AREX Kids" className={field} /></label>
           </Step>}
           {kind === 1 && <Step title={institution ? "The new center" : "First center"} hint="A shop or branch. You'll give it a logo, categories and a manager next.">
             <CenterFields v={d.center} set={setIn("center")} />
@@ -152,8 +147,8 @@ export function SetupWizard({ org, institution, onClose }: { org: Org; instituti
           </Step>}
           {kind === 4 && <Step title="Check and create" hint="Nothing is saved until you press Create.">
             <dl className="divide-y rounded-2xl border">
-              {!institution && <Summary label="Institution" value={[d.institution.name, d.institution.phone, d.institution.email].filter(Boolean).join(" · ")} onChange={() => go(0)} />}
-              <Summary label="Center" value={[d.center.name, d.center.code.toUpperCase(), d.center.city].filter(Boolean).join(" · ")} onChange={() => go(1 - offset)} />
+              {!institution && <Summary label="Institution" value={d.institution.name} onChange={() => go(0)} />}
+              <Summary label="Center" value={[d.center.name, d.center.code.toUpperCase(), d.center.city, d.center.gstNo && `GST ${d.center.gstNo.toUpperCase()}`].filter(Boolean).join(" · ")} onChange={() => go(1 - offset)} />
               <Summary label="Logo" value={d.logo ? <img src={logoData(d.logo)} alt="Center logo" className="h-10 w-auto max-w-32 object-contain" /> : "None: the app's logo shows"} onChange={() => go(2 - offset)} />
               <Summary label="Categories" value={d.categories.map(c => c.name.trim()).join(", ")} onChange={() => go(2 - offset)} />
               <Summary label="Manager" value={`${d.manager.name} · ${d.manager.email}`} onChange={() => go(3 - offset)} />
