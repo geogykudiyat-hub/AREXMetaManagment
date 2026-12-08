@@ -80,7 +80,7 @@ async function deliverCode(person: User, recipient: string) {
   const sent = await sendEmail({ id: crypto.randomUUID(), to: recipient, ...signInCodeEmail({ name: person.fullName, code }) });
   if (!sent.ok) {
     // Only the status is logged: Resend's message can contain the recipient's address.
-    console.error("E-mail sign-in code was not sent", sent.status);
+    console.error("E-mail sign-in code was not sent", sent.status, sent.code);
     throw new AppError("The sign-in code could not be e-mailed. Try again in a minute.", 502);
   }
   return { code, testMode };

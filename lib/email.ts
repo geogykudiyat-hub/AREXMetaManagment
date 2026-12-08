@@ -1,22 +1,32 @@
 import { loginCodeMinutes } from "@/lib/login";
 
 /** Codes are e-mailed once Resend is set up (RESEND_API_KEY and EMAIL_FROM). */
-export const emailReady = () => Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
+export const emailReady = () => Boolean(setting("RESEND_API_KEY") && setting("EMAIL_FROM"));
+
+/** Forgives the usual copy-paste slips in Vercel: spaces, line breaks and wrapping quotes around a value. */
+const setting = (name: string) => (process.env[name] ?? "").trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+
+/** "Name <a@b.com>" whether EMAIL_FROM is a bare address or already carries a name. */
+function sender() {
+  const from = setting("EMAIL_FROM"), name = setting("EMAIL_FROM_NAME");
+  if (from.includes("<") || !name) return from;
+  return `${name.replace(/[<>"]/g, "")} <${from}>`;
+}
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 export async function sendEmail(email: { id: string; to: string; subject: string; text: string; html: string }) {
-  const from = process.env.EMAIL_FROM_NAME ? `${process.env.EMAIL_FROM_NAME} <${process.env.EMAIL_FROM}>` : process.env.EMAIL_FROM!;
   try {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
-      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json", "Idempotency-Key": email.id },
-      body: JSON.stringify({ from, to: [email.to], subject: email.subject, text: email.text, html: email.html }),
+      headers: { Authorization: `Bearer ${setting("RESEND_API_KEY")}`, "Content-Type": "application/json", "Idempotency-Key": email.id },
+      body: JSON.stringify({ from: sender(), to: [email.to], subject: email.subject, text: email.text, html: email.html }),
     });
-    const payload = await response.json().catch(() => ({})) as { id?: string; message?: string };
-    return response.ok && payload.id ? { ok: true as const } : { ok: false as const, status: response.status, error: payload.message || `Resend responded ${response.status}.` };
+    const payload = await response.json().catch(() => ({})) as { id?: string; name?: string; message?: string };
+    // `name` is Resend's error code (e.g. validation_error): safe to log, unlike `message`, which can hold addresses.
+    return response.ok && payload.id ? { ok: true as const } : { ok: false as const, status: response.status, code: payload.name || "unknown", error: payload.message || `Resend responded ${response.status}.` };
   } catch (error) {
-    return { ok: false as const, status: 0, error: error instanceof Error ? error.message : "Could not reach Resend." };
+    return { ok: false as const, status: 0, code: "network", error: error instanceof Error ? error.message : "Could not reach Resend." };
   }
 }
 
