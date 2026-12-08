@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { usePulse } from "@/components/app-shell";
 import { EnquiryDetail } from "@/components/enquiries/enquiry-detail";
 import { enq, enquiryNo, showPhone, sources, statuses, type Status } from "@/components/enquiries/shared";
+import { ActiveChips, FilterGroup, FiltersButton, type ActiveFilter } from "@/components/filters";
 import { cn } from "@/lib/utils";
 
 /* ---------------------------------------------------------------- what enquiries.enq_report answers, per part */
@@ -106,30 +107,38 @@ export function ReportScreen() {
   const drill = (query: Query) => push({ type: "list", query });
   const top = stack[stack.length - 1];
   const changed = () => setRefresh(r => r + 1);
+  // Source and person sit behind the Filters button; the period stays in view.
+  const active: ActiveFilter[] = [
+    admin && owner ? { key: "owner", label: staff.get(owner) ?? "One person", onClear: () => setOwner("") } : null,
+    source ? { key: "source", label: sources[source as keyof typeof sources] ?? source, onClear: () => setSource("") } : null,
+  ].filter((x): x is ActiveFilter => Boolean(x));
 
   return <div className="flex flex-col">
 
     <div className="mx-auto w-full max-w-7xl flex-1 lg:grid lg:grid-cols-[400px_1fr] lg:gap-6 lg:px-6 lg:py-6">
       <section aria-label="Summary" className={cn("px-4 py-4 sm:px-6 lg:p-0", top && "hidden lg:block")}>
         <div className="flex items-start gap-2">
-        <div className="-ml-4 flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1 pl-4 sm:ml-0 sm:flex-wrap sm:pl-0" role="group" aria-label="Period">
+        {/* Phones: the period as one dropdown, so nothing scrolls sideways; wider screens: the chips. */}
+        <label className="min-w-0 flex-1 sm:hidden"><span className="sr-only">Period</span>
+          <select value={period} onChange={e => setPeriod(e.target.value as Period)} className="h-11 w-full rounded-xl border border-input bg-surface px-3 text-base font-medium">
+            {periods.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}</select></label>
+        <div className="hidden min-w-0 flex-1 flex-wrap gap-2 sm:flex" role="group" aria-label="Period">
           {periods.map(p => <button key={p.key} type="button" aria-pressed={period === p.key} onClick={() => setPeriod(p.key)}
             className={cn("h-10 shrink-0 rounded-full border px-4 text-sm font-medium", period === p.key ? "border-brand bg-brand text-white" : "border-border bg-surface text-slate-700 hover:bg-brand-softer")}>{p.label}</button>)}
         </div>
+        <FiltersButton compact active={active} onClearAll={() => { setOwner(""); setSource(""); }}>
+          {admin && <FilterGroup label="Whose enquiries"><select aria-label="Whose enquiries" value={owner} onChange={e => setOwner(e.target.value)} className="h-11 w-full rounded-xl border bg-surface px-3 text-base sm:text-sm">
+            <option value="">Everyone</option>
+            {[...staff].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select></FilterGroup>}
+          <FilterGroup label="Source"><select aria-label="Source" value={source} onChange={e => setSource(e.target.value)} className="h-11 w-full rounded-xl border bg-surface px-3 text-base sm:text-sm">
+            <option value="">All sources</option>
+            {Object.entries(sources).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select></FilterGroup>
+        </FiltersButton>
         <Button variant="outline" size="icon-lg" className="shrink-0 rounded-full" onClick={changed} aria-label="Refresh figures" title="Refresh figures"><RefreshCw /></Button>
         </div>
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          {admin && <label className="text-sm"><span className="sr-only">Whose enquiries</span>
-            <select value={owner} onChange={e => setOwner(e.target.value)} className="h-10 w-full rounded-xl border bg-surface px-3 text-sm">
-              <option value="">Everyone</option>
-              {[...staff].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            </select></label>}
-          <label className={cn("text-sm", !admin && "col-span-2")}><span className="sr-only">Source</span>
-            <select value={source} onChange={e => setSource(e.target.value)} className="h-10 w-full rounded-xl border bg-surface px-3 text-sm">
-              <option value="">All sources</option>
-              {Object.entries(sources).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select></label>
-        </div>
+        <ActiveChips active={active} className="mt-2" />
 
         <div className="mt-4 rounded-2xl border bg-surface p-4">
           <dl className="grid grid-cols-4 gap-2 text-center">

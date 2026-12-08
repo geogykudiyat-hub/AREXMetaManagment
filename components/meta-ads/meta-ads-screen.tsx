@@ -10,6 +10,7 @@ import { Sheet } from "@/components/ui/sheet";
 import {
   ago, metaGet, metaPost, money, rupeesOf, stageWords, statusTone, statusWords, when, type MetaCenter, type Store,
 } from "@/components/meta-ads/shared";
+import { ActiveChips, ChoiceChips, FilterGroup, FiltersButton, type ActiveFilter } from "@/components/filters";
 import { cn } from "@/lib/utils";
 
 /**
@@ -200,15 +201,23 @@ function Report({ centerId }: { centerId: string }) {
   const extra = pages.after === data ? pages.rows : [];
   const list = [...(data?.rows ?? []), ...extra];
   const hasMore = (pages.after === data ? pages.more : null) ?? data?.more ?? false;
+  // Which results and the order search sit behind the Filters button; the period stays in view.
+  const active: ActiveFilter[] = [
+    filter !== "all" ? { key: "filter", label: filters.find(([k]) => k === filter)?.[1] ?? filter, onClear: () => setFilter("all") } : null,
+    q.trim() ? { key: "q", label: `Order "${q.trim()}"`, onClear: () => setQ("") } : null,
+  ].filter((x): x is ActiveFilter => Boolean(x));
 
   return <div className="space-y-4">
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex items-center gap-2">
       <Segmented label="Period" value={days} onChange={setDays} options={[[7, "7 days"], [30, "30 days"], [90, "90 days"]]} />
-      <label className="relative min-w-0 flex-1 sm:max-w-64"><span className="sr-only">Search by order number</span>
-        <Search className="pointer-events-none absolute top-3 left-3 size-5 text-slate-400" aria-hidden />
-        <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Order number" className="h-11 pl-10 text-base sm:text-sm" /></label>
+      <FiltersButton className="ml-auto" active={active} onClearAll={() => { setFilter("all"); setQ(""); }}>
+        <FilterGroup label="Show"><ChoiceChips value={filter} onChange={setFilter} options={filters} /></FilterGroup>
+        <FilterGroup label="Order number"><label className="relative block"><span className="sr-only">Search by order number</span>
+          <Search className="pointer-events-none absolute top-3 left-3 size-5 text-slate-400" aria-hidden />
+          <Input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Order number" className="h-11 pl-10 text-base sm:text-sm" /></label></FilterGroup>
+      </FiltersButton>
     </div>
-    <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0"><Segmented label="Show" value={filter} onChange={setFilter} options={filters} /></div>
+    <ActiveChips active={active} />
     {error && <Problem text={error} />}
     {!data ? <Loading /> : <>
       <div className="grid gap-3 sm:grid-cols-2">

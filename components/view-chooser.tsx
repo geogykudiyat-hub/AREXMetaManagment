@@ -1,8 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Building2, Check, ChevronDown, ChevronRight, Layers, LayoutGrid, LogOut, MapPin } from "lucide-react";
+import { ArrowLeft, Building2, Check, ChevronRight, Layers, LogOut, MapPin } from "lucide-react";
 import { BrandLogo, LogoTile } from "@/components/brand-logo";
-import { Sheet } from "@/components/ui/sheet";
 import { orgChanged, logoUrl } from "@/components/org/shared";
 import { sessionChanged, signOut, type AdminView } from "@/components/use-session";
 import { useTheme } from "@/components/theme";
@@ -12,8 +11,7 @@ import { cn } from "@/lib/utils";
 /*
  * Admin home (design option C): what an administrator sees after each sign-in, and from the grid icon beside the bell.
  * One card per center with its numbers, grouped by institution, the centers that need attention first. Opening a card
- * shows the app for that center only; inside, the switcher (CenterSwitcher) moves only between centers of the same
- * institution. The server keeps the choice on the session and does the narrowing (lib/org.ts viewOf), so nothing
+ * shows the app for that center only; the grid icon beside the bell comes back here to open another. The server keeps the choice on the session and does the narrowing (lib/org.ts viewOf), so nothing
  * outside it is sent to the browser. Admin home is always in the AREX navy.
  */
 
@@ -29,9 +27,8 @@ export const loadChoices = () => (choicesRequest ??= fetch("/api/session/view", 
 // Signing in or out may mean someone else, so their list is fetched afresh too.
 if (typeof window !== "undefined") for (const name of ["org-changed", "app-session"]) window.addEventListener(name, () => { choicesRequest = null; });
 
-/** `within`: the switcher inside the app, which the server only lets move inside the open institution. */
-async function choose(institutionId: string | null, centerId: string | null = null, within = false) {
-  const response = await fetch("/api/session/view", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ institutionId, centerId, within }) });
+async function choose(institutionId: string | null, centerId: string | null = null) {
+  const response = await fetch("/api/session/view", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ institutionId, centerId }) });
   if (response.status === 401) { sessionChanged(); return; }
   if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { error?: string }).error ?? "Couldn't open it. Try again.");
   // The org data is cut to the choice on the server, so it is fetched again; the session check then re-opens the app.
@@ -144,55 +141,4 @@ export function ViewChooser({ current, onBack }: { current?: AdminView; onBack?:
       </section>)}
     </div>
   </main>;
-}
-
-/**
- * Inside the app, for administrators: the pill under the logo ("Calicut ▾"). It lists only the centers of the institution
- * that is open, and "Admin home" for anything else.
- */
-export function CenterSwitcher({ view, label, onAdminHome, className }: { view: AdminView; label: string; onAdminHome: () => void; className?: string }) {
-  const [open, setOpen] = useState(false);
-  const [inst, setInst] = useState<Choice | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  useEffect(() => {
-    if (!open || !view.institutionId) return;
-    let live = true;
-    loadChoices().then(l => { if (live) setInst(l.find(i => i.id === view.institutionId) ?? null); }).catch(e => live && setError(e.message));
-    return () => { live = false; };
-  }, [open, view.institutionId]);
-
-  const pick = (centerId: string | null) => {
-    if (busy) return;
-    if ((view.centerId ?? null) === centerId) { setOpen(false); return; }
-    setBusy(centerId ?? "all"); setError(null);
-    choose(view.institutionId, centerId, true).catch(e => { setError(e.message); setBusy(null); });
-  };
-  const row = "flex min-h-12 w-full items-center gap-3 rounded-xl border px-3 py-2 text-left text-sm hover:bg-brand-softer disabled:opacity-60";
-
-  return <>
-    {/* "All institutions" has no centers to switch between: the pill goes straight to Admin home. */}
-    <button type="button" onClick={() => view.institutionId ? setOpen(true) : onAdminHome()} aria-haspopup="dialog"
-      className={cn("flex h-9 max-w-full min-w-0 items-center gap-1 rounded-full border border-brand-line bg-brand-softer px-3 text-sm font-semibold text-brand-text hover:bg-brand-soft", className)}>
-      <span className="truncate">{label}</span><ChevronDown className="size-4 shrink-0" aria-hidden />
-    </button>
-    {open && <Sheet title={inst?.name ?? "Centers"} onClose={() => setOpen(false)}>
-      {error && <p role="alert" className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
-      {!inst && !error ? <div className="space-y-2" aria-busy="true">{[0, 1].map(i => <div key={i} className="h-12 animate-pulse rounded-xl bg-slate-100" />)}</div>
-      : inst && <ul className="space-y-2">
-        {inst.centers.map(c => {
-          const on = view.centerId === c.id;
-          return <li key={c.id}><button type="button" onClick={() => pick(c.id)} disabled={Boolean(busy)} className={cn(row, on && "border-brand-line bg-brand-soft")}>
-            <LogoTile src={c.logoHash ? logoUrl(c.logoHash, c.id) : null} size={32} />
-            <span className="min-w-0 flex-1"><span className="block truncate font-medium">{c.name}</span>{c.city && <span className="block truncate text-xs text-slate-500">{c.city}{!c.active && " · Closed"}</span>}</span>
-            {busy === c.id ? <span className="text-xs text-slate-500">Opening…</span> : on ? <span className="text-xs font-medium text-brand-text">Open now</span> : <ChevronRight className="size-4 text-slate-400" aria-hidden />}
-          </button></li>;
-        })}
-        {inst.centers.length > 1 && <li><button type="button" onClick={() => pick(null)} disabled={Boolean(busy)} className={cn(row, "border-dashed", !view.centerId && "border-solid border-brand-line bg-brand-soft")}>
-          <span className="flex-1 font-medium">All {inst.name} centers</span>{busy === "all" && <span className="text-xs text-slate-500">Opening…</span>}</button></li>}
-      </ul>}
-      <button type="button" onClick={() => { setOpen(false); onAdminHome(); }} className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-full text-sm font-medium text-slate-600 hover:bg-slate-100">
-        <LayoutGrid className="size-4" aria-hidden />Another institution: Admin home</button>
-    </Sheet>}
-  </>;
 }

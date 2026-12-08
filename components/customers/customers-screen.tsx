@@ -13,6 +13,7 @@ import {
   day, downloadTemplate, loadCustomer, loadCustomers, postCustomers, readSheet, readUploadRows, shortRupees, todayIst,
   type CustomerDetail, type CustomerList, type CustomerRow, type UploadRow,
 } from "@/components/customers/shared";
+import { ActiveChips, ChoiceChips, FilterGroup, FiltersButton, type ActiveFilter } from "@/components/filters";
 import { cn } from "@/lib/utils";
 
 const centerKey = "arex-customers-center";
@@ -58,7 +59,7 @@ function Customers({ org, centers }: { org: Org; centers: Org["centers"] }) {
     return () => { live = false; };
   }, [center.id, tier, category, search, version]);
   const reload = useCallback(() => setVersion(v => v + 1), []);
-  const pick = (id: string) => { setCenterId(id); setTier(""); setList(null); window.localStorage.setItem(centerKey, id); };
+  const pick = (id: string) => { setCenterId(id); setTier(""); setCategory(""); setList(null); window.localStorage.setItem(centerKey, id); };
 
   const more = async () => {
     if (!list) return;
@@ -67,6 +68,11 @@ function Customers({ org, centers }: { org: Org; centers: Org["centers"] }) {
     catch (e) { toast.error(errorText(e, "Couldn't load more.")); } finally { setLoadingMore(false); }
   };
 
+  // Tier and category sit behind the Filters button; a chip under the search shows each that's on.
+  const active: ActiveFilter[] = [
+    tier ? { key: "tier", label: list?.tiers.find(t => t.id === tier)?.label ?? "One tier", onClear: () => setTier("") } : null,
+    category ? { key: "category", label: names.get(category) ?? "One category", onClear: () => setCategory("") } : null,
+  ].filter((x): x is ActiveFilter => Boolean(x));
   const tierName = (id: string | null) => list?.tiers.find(t => t.id === id)?.label ?? "No tier";
   const summaryFor = (id: string | null) => list?.summary.find(s => s.tier === id);
   const total = list?.summary.reduce((n, s) => n + s.count, 0) ?? 0;
@@ -85,21 +91,20 @@ function Customers({ org, centers }: { org: Org; centers: Org["centers"] }) {
       </div>
     </div>
 
-    <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_14rem]">
-      <label className="relative"><span className="sr-only">Search by name or phone</span>
+    <div className="mt-3 flex gap-2">
+      <label className="relative min-w-0 flex-1"><span className="sr-only">Search by name or phone</span>
         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
         <Input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name or phone" className={cn(field, "pl-9")} /></label>
-      <label><span className="sr-only">Category</span>
-        <select value={category} onChange={e => setCategory(e.target.value)} className="h-11 w-full rounded-md border border-input bg-surface px-3 text-base sm:text-sm">
-          <option value="">All categories</option>{centerCategories.map(c => <option key={c.id} value={c.id}>{c.name}{c.active ? "" : " (hidden)"}</option>)}</select></label>
+      <FiltersButton active={active} onClearAll={() => { setTier(""); setCategory(""); }}>
+        {list && list.tiers.length > 0 && <FilterGroup label="Value tier">
+          <ChoiceChips value={tier} onChange={setTier} options={[{ id: "", label: "All", count: total }, ...list.tiers.map(t => ({ id: t.id, label: t.label, count: summaryFor(t.id)?.count ?? 0 }))]
+            .map(chip => [chip.id, <>{chip.label} <span className={tier === chip.id ? "text-white/80" : "text-slate-500"}>{chip.count}</span></>])} />
+        </FilterGroup>}
+        <FilterGroup label="Category"><select aria-label="Category" value={category} onChange={e => setCategory(e.target.value)} className="h-11 w-full rounded-xl border border-input bg-surface px-3 text-base sm:text-sm">
+          <option value="">All categories</option>{centerCategories.map(c => <option key={c.id} value={c.id}>{c.name}{c.active ? "" : " (hidden)"}</option>)}</select></FilterGroup>
+      </FiltersButton>
     </div>
-
-    {list && list.tiers.length > 0 && <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Value tier">
-      {[{ id: "", label: "All", count: total }, ...list.tiers.map(t => ({ id: t.id, label: t.label, count: summaryFor(t.id)?.count ?? 0 }))].map(chip =>
-        <button key={chip.id} type="button" aria-pressed={tier === chip.id} onClick={() => setTier(chip.id)}
-          className={cn("h-10 shrink-0 rounded-full border px-4 text-sm font-medium", tier === chip.id ? "border-brand bg-brand text-white" : "bg-surface hover:bg-brand-softer")}>
-          {chip.label} <span className={tier === chip.id ? "text-white/80" : "text-slate-500"}>{chip.count}</span></button>)}
-    </div>}
+    <ActiveChips active={active} className="mt-2" />
     {list && !list.tiers.length && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">This center has no value tiers yet, so customers aren&apos;t grouped.{manages ? <> <Link href={`/setup/centers/${center.id}`} className="font-semibold underline">Set them up</Link></> : " Its manager sets them."}</p>}
 
     {error && <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}

@@ -6,7 +6,6 @@ import { Building2, ChartColumn, House, Inbox, LayoutDashboard, LayoutGrid, LogO
 import { Lockup } from "@/components/brand-logo";
 import { AlertBell } from "@/components/alert-bell";
 import { UpdateButton } from "@/components/app-update";
-import { CenterSwitcher } from "@/components/view-chooser";
 import { applyTheme } from "@/components/theme";
 import { InstallBanner, InstallButton } from "@/components/pwa";
 import { signOut, type SessionUser } from "@/components/use-session";
@@ -133,10 +132,8 @@ export function AppShell({ user, children, onChooseView }: { user: SessionUser; 
     window.addEventListener("theme-restore", restore);
     return () => window.removeEventListener("theme-restore", restore);
   }, [org, theme]);
-  // Administrators: the switcher's label, "Calicut", "All Sunrise centers" or "All institutions".
+  // Administrators: the grid icon beside the bell goes back to Admin home, where they open another center.
   const view = admin && onChooseView ? user.view : undefined;
-  const switchLabel = !view ? "" : !view.institutionId ? "All institutions" : view.centerId ? viewCenter?.name ?? "…" : `All ${org?.institution?.name ?? "…"} centers`;
-  const switcher = (className?: string) => view && <CenterSwitcher view={view} label={switchLabel} onAdminHome={onChooseView!} className={className} />;
   const lockup = (size: number) => <Lockup logo={brandLogo} name={homeCenter?.name} size={size} />;
   const section = mine.find(s => s.key === sectionFor(path).key) ?? sectionFor(path);
   const page = pageFor(path);
@@ -146,8 +143,7 @@ export function AppShell({ user, children, onChooseView }: { user: SessionUser; 
     <div className="flex min-h-dvh bg-background">
       {/* Laptop: sidebar */}
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r bg-surface lg:flex" aria-label="Menu">
-        <div className="px-5 py-4">{lockup(40)}
-          {switcher("mt-3")}</div>
+        <div className="px-5 py-4">{lockup(40)}</div>
         <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-2">
           {mine.map(s => <div key={s.key}>
             <p className="px-3 text-xs font-semibold tracking-wide text-slate-500 uppercase">{s.label}</p>
@@ -192,8 +188,6 @@ export function AppShell({ user, children, onChooseView }: { user: SessionUser; 
               <button type="button" onClick={() => void signOut()} aria-label="Sign out" title="Sign out" className="flex size-11 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 md:hidden"><LogOut className="size-5" aria-hidden /></button>
             </div>
           </div>
-          {/* Phone and tablet: the administrator's center switcher, under the logos */}
-          {view && <div className="px-4 pb-1 sm:px-6 lg:hidden">{switcher()}</div>}
           {/* Phone and tablet: this menu's pages as tabs */}
           <nav aria-label={section.label} className="flex gap-1 px-4 sm:px-6 lg:hidden">
             {section.pages.map(p => <Link key={p.href} href={p.href} aria-current={page === p ? "page" : undefined}

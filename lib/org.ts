@@ -99,7 +99,7 @@ export async function enquiryCenter(user: SignedInUser, asked: unknown) {
   return center.id;
 }
 
-/** Admin home and the switcher: every institution with its centers. Names only, administrators only. */
+/** Admin home: every institution with its centers. Names only, administrators only. */
 export async function viewChoices(user: SignedInUser) {
   if (user.role !== "admin") throw new AppError("Only an administrator can do this.", 403);
   const db = getDb();

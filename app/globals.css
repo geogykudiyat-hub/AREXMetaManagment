@@ -259,6 +259,9 @@
 body { min-height: 100vh; background: var(--background); color: var(--foreground); font-family: var(--font-sans); }
 h1, h2, h3 { font-family: var(--font-display); }
 button, a, input, select { -webkit-tap-highlight-color: transparent; }
+/* A grid cell may shrink below its content, so a long name truncates instead of widening the whole page on a phone
+   (a grid with no column setting otherwise sizes its column to its widest line). Base layer: utilities still win. */
+@layer base { .grid > * { min-width: 0; } }
 
 /* Every dropdown gets the same chevron, 12px in from the right edge and centred, instead of each browser's own arrow
    pressed against the border. Unlayered so it wins over px-* padding on each select; text stops short of the arrow. */

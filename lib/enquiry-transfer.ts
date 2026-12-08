@@ -100,13 +100,21 @@ export async function transferEnquiries(user: SignedInUser, input: { ids: string
   const owners = [...new Set([...found.map(e => e.owner_id), person.id])];
   return getDb().transaction(async tx => {
     // Saved in the old handler's phone as a contact: the new one's phone doesn't have it yet. Alerts start afresh.
+    // Numbers count from 1 at each center (0014), so one moving to another center takes that center's next number.
     const moved = (await tx.execute(sql`
-      update enquiries.enquiries set center_id = ${center.id}, owner_id = ${person.id}, assigned_at = now(), assigned_by = ${me},
-        contact_saved_at = case when owner_id = ${person.id} then contact_saved_at end, alerted = '{}'::jsonb, version = version + 1, updated_at = now()
-      where id in ${ids} and status = 'OPEN' returning id`)) as unknown as Array<{ id: string }>;
+      with old as (select id, no, center_id from enquiries.enquiries where id in ${ids} and status = 'OPEN' for update)
+      update enquiries.enquiries e set center_id = ${center.id}, owner_id = ${person.id}, assigned_at = now(), assigned_by = ${me},
+        no = case when old.center_id is distinct from ${center.id} then enquiries.enq_next_no(${center.id}) else e.no end,
+        contact_saved_at = case when e.owner_id = ${person.id} and old.center_id is not distinct from ${center.id} then e.contact_saved_at end,
+        alerted = '{}'::jsonb, version = e.version + 1, updated_at = now()
+      from old where e.id = old.id
+      returning e.id, old.no "oldNo", e.no "newNo", (select name from org.centers where id = old.center_id) "oldCenter"`)) as unknown as Array<{ id: string; oldNo: number; newNo: number; oldCenter: string | null }>;
     if (moved.length !== ids.length) throw new AppError("Some of these enquiries changed meanwhile. Reload and try again.", 409);
     await tx.execute(sql`insert into enquiries.enquiry_events (enquiry_id, actor_id, action, detail)
       select id, ${me}, 'Transferred', ${detail} from enquiries.enquiries where id in ${ids}`);
+    const renumbered = moved.filter(m => m.oldNo !== m.newNo);
+    if (renumbered.length) await tx.execute(sql`insert into enquiries.enquiry_events (enquiry_id, actor_id, action, detail) values ${sql.join(
+      renumbered.map(m => sql`(${m.id}, ${me}, 'Number changed', ${`Was ${enquiryNo(m.oldNo)}${m.oldCenter ? ` at ${m.oldCenter}` : ""}, now ${enquiryNo(m.newNo)} at ${center.name}`})`), sql`, `)}`);
     // Staff ids are numbers as text, so a comma list is safe; this reloads every screen that shows them.
     await tx.execute(sql`select enquiries.enq_touch(string_to_array(${owners.join(",")}, ','))`);
     // The new center's hours and days off, and the new person's days away: calls that fall outside them move.
@@ -116,6 +124,9 @@ export async function transferEnquiries(user: SignedInUser, input: { ids: string
     return { moved: moved.length, replanned, center: center.name, person: person.name };
   });
 }
+
+/** As the app shows it (components/enquiries/shared.ts enquiryNo). */
+const enquiryNo = (no: number) => `ENQ${String(no).padStart(4, "0")}`;
 
 /** For opening one enquiry: whether a manager may see it because it is at a center they manage. */
 export async function managerReaches(user: SignedInUser, enquiryId: unknown) {
