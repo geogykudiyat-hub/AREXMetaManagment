@@ -1,4 +1,5 @@
 import { pwaName } from "@/lib/site";
+import { LogoSquare } from "@/components/logo-square";
 
 /**
  * The logo. Wherever dark mode is on, the light version of the same logo shows instead (rules in globals.css), except
@@ -36,8 +37,8 @@ export function LogoTile({ src, size = 44, label, className = "" }: { src?: stri
 }
 
 /**
- * The top of the menu: the AREX icon × the center's logo, nothing else (design option C). The center's logo keeps its
- * real shape (up to 3 times as wide as tall) and is never cropped; on narrow phones it shrinks. No center logo: the AREX
+ * The top of the menu: the AREX icon × the center's logo, nothing else (design option C). Both are the same-size
+ * square with the same rounded corners, whatever shape the uploaded logo is (see LogoSquare). No center logo: the AREX
  * icon and name.
  */
 export function Lockup({ logo, name, size = 30 }: { logo?: string; name?: string; size?: number }) {
@@ -45,7 +46,7 @@ export function Lockup({ logo, name, size = 30 }: { logo?: string; name?: string
     <BrandLogo size={size} alt={logo ? "AREX" : ""} />
     {logo ? <>
       <span className="shrink-0 text-sm font-semibold text-slate-400" aria-hidden>×</span>
-      <img src={logo} alt={name ?? ""} height={size} style={{ height: size, maxWidth: size * 3 }} className="w-auto min-w-0 shrink object-contain" />
+      <LogoSquare src={logo} size={size} alt={name ?? ""} />
     </> : <span className="font-brand text-[19px] leading-tight font-bold tracking-tight text-brand-text">{pwaName}</span>}
   </span>;
 }
