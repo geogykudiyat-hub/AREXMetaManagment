@@ -14,8 +14,8 @@ const fieldClass = "h-11 text-base sm:text-sm";
 
 /**
  * Institutions Setup → a center → Meta Ads (administrators only). The center is linked to an ad account (its own, or
- * one it shares with other centers), then set up in three numbered parts: the Meta connection, the customer audience,
- * and switching sending on. On a laptop the connection sits beside the other two.
+ * one it shares with other centers), then set up in two numbered parts: the Meta connection and switching sending on
+ * (which also keeps the audiences made in Meta Ads → Audience up to date). On a laptop the connection sits beside the other two.
  */
 export function CenterMeta({ centerId, centerName }: { centerId: string; centerName: string }) {
   const [data, setData] = useState<Settings | null>(null);
@@ -46,10 +46,7 @@ export function CenterMeta({ centerId, centerName }: { centerId: string; centerN
     {!data.secretReady && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">The server can&apos;t store Meta keys yet. Add META_ADS_SECRET (32 characters or more) in Vercel → Project → Settings → Environment Variables, then redeploy.</p>}
     <div className="grid items-start gap-4 lg:grid-cols-2">
       <Connection key={`${store.store_id}:${store.ad_account_id}:${store.offline_key_saved_at}`} centerId={centerId} store={store} onSaved={reload} />
-      <div className="space-y-4">
-        <Audience key={`${store.audience_enabled}:${store.audience_who}:${store.audience_name}`} centerId={centerId} store={store} onSaved={reload} />
-        <SwitchOn centerId={centerId} store={store} onSaved={reload} />
-      </div>
+      <SwitchOn centerId={centerId} store={store} onSaved={reload} />
     </div>
   </div>;
 }
@@ -122,7 +119,7 @@ function Connection({ centerId, store, onSaved }: { centerId: string; store: Sto
           try { const r = await metaPost<{ result: { lines: Line[] } }>({ action: "check", centerId }); setLines(r.result.lines); } catch (err) { fail(err); } finally { setBusy(""); }
         }}>{busy === "check" ? "Checking…" : "Check connection"}</Button>
         {store.key_saved && <Button type="button" variant="ghost" disabled={Boolean(busy)} className="h-11 rounded-xl text-rose-700" onClick={async () => {
-          if (!window.confirm("Forget the saved key? Sending and the customer audience stop until a new key is saved.")) return;
+          if (!window.confirm("Forget the saved key? Sending and audiences stop until a new key is saved.")) return;
           try { await metaPost({ action: "forget_key", centerId }); toast.success("Key forgotten"); await onSaved(); } catch (err) { fail(err); }
         }}>Forget key</Button>}
       </div>
@@ -153,49 +150,20 @@ function Toggle({ on, label, disabled, onChange }: { on: boolean; label: string;
   </button>;
 }
 
-function Audience({ centerId, store, onSaved }: { centerId: string; store: Store; onSaved: () => Promise<void> }) {
-  const [on, setOn] = useState(store.audience_enabled);
-  const [who, setWho] = useState(store.audience_who);
-  const [name, setName] = useState(store.audience_name);
-  const [busy, setBusy] = useState(false);
-  const changed = on !== store.audience_enabled || who !== store.audience_who || name !== store.audience_name;
-  return <Part n={2} title="Customer audience">
-    <div className="flex items-center justify-between gap-3">
-      <p className="text-sm text-slate-600">Keep a customer list in Meta up to date (nightly, only the changes), and make a 1% Lookalike once it has 100 people.</p>
-      <Toggle on={on} label="Keep a customer audience in Meta" disabled={!store.key_saved} onChange={setOn} />
-    </div>
-    <label className="mt-3 grid gap-1.5 text-sm font-medium">List name<Input maxLength={80} value={name} onChange={e => setName(e.target.value)} className={fieldClass} /></label>
-    <fieldset className="mt-3 grid gap-2 sm:grid-cols-2">
-      <legend className="mb-1.5 text-sm font-medium">Who goes in</legend>
-      {([["ALL", "All customers", "Everyone who bought at its centers"], ["ADS", "Customers from adverts", "Only people who came from an advert"]] as const).map(([value, title, text]) =>
-        <label key={value} className={cn("flex min-h-14 cursor-pointer items-start gap-3 rounded-xl border p-3", who === value && "border-brand bg-brand-softer")}>
-          <input type="radio" name={`who-${centerId}`} className="mt-1 size-5 accent-[var(--brand)]" checked={who === value} onChange={() => setWho(value)} />
-          <span><span className="block text-sm font-medium">{title}</span><span className="block text-xs text-slate-500">{text}</span></span>
-        </label>)}
-    </fieldset>
-    <p className="mt-2 text-xs text-slate-500">People who asked to be kept out of Meta Ads, or not to be contacted, are always left out.</p>
-    <Button disabled={busy || !changed} className="mt-3 h-11 rounded-xl text-[15px] font-semibold" onClick={async () => {
-      setBusy(true);
-      try { await metaPost({ action: "audience", centerId, on, who, name }); toast.success("Saved"); await onSaved(); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save."); } finally { setBusy(false); }
-    }}>{busy ? "Saving…" : changed ? "Save" : "Saved"}</Button>
-    {store.audience_made && <p className="mt-3 text-sm text-slate-600">In Meta: {store.audience_count.toLocaleString("en-IN")} people, updated {when(store.audience_synced_at)}. <Link href="/meta-ads/audience" className="font-medium text-brand-text underline">Open Audience</Link></p>}
-  </Part>;
-}
-
 function SwitchOn({ centerId, store, onSaved }: { centerId: string; store: Store; onSaved: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const ready = Boolean(store.ad_account_id && store.offline_dataset_id && store.key_saved);
-  return <Part n={3} title="Switch on">
+  return <Part n={2} title="Switch on">
     <div className="flex items-center justify-between gap-3">
       <div className="min-w-0">
         <p className="font-medium">Send results to Meta</p>
-        <p className="text-sm text-slate-600">{!ready ? "Save the ad account, dataset and key first." : store.send_enabled ? `On since ${when(store.enabled_at)}. Each advert sale is sent as a Purchase.` : "Off. Sales made while it is off are never sent later."}</p>
+        <p className="text-sm text-slate-600">{!ready ? "Save the ad account, dataset and key first." : store.send_enabled ? `On since ${when(store.enabled_at)}. Each advert sale is sent as a Purchase, and the audiences switched on in Meta Ads → Audience are kept up to date.` : "Off: nothing goes to Meta, neither advert sales nor audiences. Sales made while it is off are never sent later."}</p>
       </div>
       <Toggle on={store.send_enabled} label="Send results to Meta" disabled={busy || (!ready && !store.send_enabled)} onChange={async on => {
         setBusy(true);
         try { await metaPost({ action: "send", centerId, on }); toast.success(on ? "Sending is on" : "Sending is off"); await onSaved(); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't change it."); } finally { setBusy(false); }
       }} />
     </div>
-    <p className="mt-2 text-xs text-slate-500">A sale counts as an advert sale when the enquiry&apos;s source is Ad and it is marked won. Each is labelled First order or Repeat order.</p>
+    <p className="mt-2 text-xs text-slate-500">A sale counts as an advert sale when the enquiry&apos;s source is Ad and it is marked won. Each is labelled First order or Repeat order. Audiences are made in <Link href="/meta-ads/audience" className="font-medium text-brand-text underline">Meta Ads → Audience</Link>.</p>
   </Part>;
 }

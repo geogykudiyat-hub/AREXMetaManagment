@@ -59,6 +59,7 @@ const insights = [
     actions: [{ action_type: "offsite_conversion.fb_pixel_purchase", value: "2" }], action_values: [{ action_type: "offsite_conversion.fb_pixel_purchase", value: "3600" }] },
 ];
 
+const metaLabels = ["HIGH_VALUE_CUSTOMERS", "LOW_VALUE_CUSTOMERS", "AT_RISK", "DISENGAGED", "GENERAL_CUSTOMERS", "QUALIFIED_LEADS", "DISQUALIFIED_LEADS", "ENGAGED_USERS", "APP_USERS", "TRIAL_USERS"];
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://localhost:${port}`);
   let raw = "";
@@ -92,8 +93,11 @@ const server = createServer(async (req, res) => {
       if (body.subtype === "CUSTOM") {
         if (body.customer_file_source !== "USER_PROVIDED_ONLY") return fail(res, 400, "customer_file_source must be USER_PROVIDED_ONLY.", 2654);
         if (!body.name) return fail(res, 400, "A name is required.", 2654);
+        // audience_labels (added April 2026): a list of Meta's label values.
+        const labels = typeof body.audience_labels === "string" ? JSON.parse(body.audience_labels) : body.audience_labels;
+        if (labels !== undefined && (!Array.isArray(labels) || !labels.every(l => metaLabels.includes(l)))) return fail(res, 400, `audience_labels must be a list of ${metaLabels.join(", ")}.`, 100);
         const newId = id();
-        audiences.set(newId, { name: body.name, subtype: "CUSTOM", members: new Set(), createdAt: Date.now() });
+        audiences.set(newId, { name: body.name, subtype: "CUSTOM", labels: labels ?? [], members: new Set(), createdAt: Date.now() });
         return send(res, 200, { id: newId });
       }
       if (body.subtype === "LOOKALIKE") {
@@ -117,9 +121,10 @@ const server = createServer(async (req, res) => {
 
   const audience = audiences.get(node ?? "");
   if (audience) {
+    if (!edge && method === "DELETE") { audiences.delete(node); return send(res, 200, { success: true }); }
     if (!edge && method === "GET") {
       const processing = Date.now() - audience.createdAt < 20_000;
-      return send(res, 200, { id: node, name: audience.name, operation_status: { code: processing ? 300 : 200, description: processing ? "Processing" : "Normal" }, approximate_count: audience.members.size });
+      return send(res, 200, { id: node, name: audience.name, audience_labels: audience.labels ?? [], operation_status: { code: processing ? 300 : 200, description: processing ? "Processing" : "Normal" }, approximate_count: audience.members.size });
     }
     if (edge === "users" && (method === "POST" || method === "DELETE")) {
       const p = body.payload ?? {};

@@ -46,3 +46,17 @@ export const statusTone: Record<string, string> = {
   sent: "bg-emerald-50 text-emerald-800", waiting: "bg-sky-50 text-sky-800", held: "bg-amber-50 text-amber-900", refused: "bg-rose-50 text-rose-800", unconfirmed: "bg-amber-50 text-amber-900",
 };
 export const stageWords = { first_order: "First order from an ad", repeat_order: "Repeat order from an ad" } as const;
+
+/** Meta's audience labels (lib/meta-lists.ts metaLabels), with Meta's meaning and who the app puts in each. */
+export type MetaLabel = "HIGH_VALUE_CUSTOMERS" | "LOW_VALUE_CUSTOMERS" | "AT_RISK" | "DISENGAGED" | "GENERAL_CUSTOMERS" | "QUALIFIED_LEADS" | "DISQUALIFIED_LEADS" | "ENGAGED_USERS";
+export const labelInfo: Record<MetaLabel, { group: "customers" | "engaged"; word: string; meta: string; rule: string; tiers?: boolean }> = {
+  HIGH_VALUE_CUSTOMERS: { group: "customers", word: "High value", meta: "Customers you consider valuable to your business", rule: "Bought in the period and spent at least the center's top value tier", tiers: true },
+  LOW_VALUE_CUSTOMERS: { group: "customers", word: "Low value", meta: "Customers of low value to your business", rule: "Bought in the period but spent less than the center's second value tier", tiers: true },
+  AT_RISK: { group: "customers", word: "At risk", meta: "Customers showing signs of drifting away", rule: "Bought twice or more, but nothing in the last 3 months" },
+  DISENGAGED: { group: "customers", word: "Disengaged", meta: "Customers who haven't bought recently", rule: "Bought before, but nothing in the period" },
+  GENERAL_CUSTOMERS: { group: "customers", word: "General customers", meta: "Your existing customers", rule: "Everyone who bought in the period" },
+  QUALIFIED_LEADS: { group: "engaged", word: "Qualified leads", meta: "Leads that meet your qualification criteria", rule: "Open Hot or Related enquiries in the period that haven't bought" },
+  DISQUALIFIED_LEADS: { group: "engaged", word: "Disqualified leads", meta: "Leads that don't meet your criteria", rule: "Enquiries in the period closed as not qualified or false, or marked Just looking" },
+  ENGAGED_USERS: { group: "engaged", word: "Enquired, didn't buy", meta: "People who showed interest but aren't customers", rule: "Anyone who enquired in the period and hasn't bought" },
+};
+export const periodWords: Record<number, string> = { 90: "3 months", 180: "6 months", 365: "12 months", 730: "2 years" };

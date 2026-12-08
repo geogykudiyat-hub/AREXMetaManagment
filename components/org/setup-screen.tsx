@@ -35,7 +35,7 @@ export function SetupScreen() {
   return <main className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 lg:py-8">
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
-        <h2 className="text-xl font-bold tracking-tight sm:text-2xl">{org.me.admin ? "Institutions Setup" : "Your centers"}</h2>
+        {!org.me.admin && <h2 className="text-xl font-bold tracking-tight sm:text-2xl">Your centers</h2>}
         <p className="mt-0.5 text-sm text-slate-600">{org.me.admin
           ? `${org.institutions.length} ${org.institutions.length === 1 ? "institution" : "institutions"} · ${total} ${total === 1 ? "center" : "centers"}`
           : "Set each center's value tiers and add its sales staff."}</p>

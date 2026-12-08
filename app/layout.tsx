@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Instrument_Sans } from "next/font/google";
+import { Fraunces, Instrument_Sans } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 import { pwaBlue, pwaName, siteName } from "@/lib/site";
@@ -9,6 +9,8 @@ import { earlyThemeScript } from "@/lib/themes";
 // Headings and the brand name: Instrument Sans, downloaded once at build time and served by the app itself (no page
 // contacts Google). Body text uses each device's own font, which downloads nothing.
 const brandFont = Instrument_Sans({ subsets: ["latin"], weight: ["600", "700"], display: "swap", variable: "--font-instrument" });
+// Large serif titles (Meta Ads: "Meta Ads", "Sending now", "Checks"), served the same way. One weight, Latin only.
+const serifFont = Fraunces({ subsets: ["latin"], weight: ["700"], display: "swap", variable: "--font-fraunces" });
 
 export const metadata: Metadata = {
   title: siteName,
@@ -32,7 +34,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     // Browser extensions add attributes to <html> before the page loads; only this tag ignores them.
-    <html lang="en" className={brandFont.variable} suppressHydrationWarning>
+    <html lang="en" className={`${brandFont.variable} ${serifFont.variable}`} suppressHydrationWarning>
       {/* theme-auto: the whole app follows the device's light or dark setting (colours in globals.css). */}
       {/* suppressHydrationWarning: the line below may put the remembered center theme (data-theme) on <body> first. */}
       <body className="antialiased theme-auto" suppressHydrationWarning>

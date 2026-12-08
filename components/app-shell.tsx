@@ -29,13 +29,13 @@ const sections: Section[] = [
   { key: "customers", label: "Customers", icon: Users, pages: [
     { href: "/customers", label: "Customers", icon: Users },
   ] },
-  // Managers see Flow, Report and By Advert for their centers; Audience is for administrators. Set-up is per center,
-  // in Institutions Setup.
-  { key: "meta", label: "Meta ads", icon: Megaphone, managers: true, pages: [
+  // Managers see Flow, Report, By Advert and Audience for their centers (switching audiences on or off); administrators
+  // also make audiences. Set-up stays in each center's page (Institutions Setup). Sales staff never see Meta Ads.
+  { key: "meta", label: "Meta Ads", icon: Megaphone, managers: true, pages: [
     { href: "/meta-ads", label: "Flow", icon: Workflow },
     { href: "/meta-ads/report", label: "Report", icon: ChartColumn },
     { href: "/meta-ads/adverts", label: "By Advert", icon: Megaphone },
-    { href: "/meta-ads/audience", label: "Audience", icon: UsersRound, admin: true },
+    { href: "/meta-ads/audience", label: "Audience", icon: UsersRound },
   ] },
   { key: "settings", label: "Settings", icon: Building2, managers: true, pages: [
     { href: "/setup", label: "Institutions Setup", icon: Building2 },
@@ -143,8 +143,7 @@ export function AppShell({ user, children, onChooseView }: { user: SessionUser; 
     <div className="flex min-h-dvh bg-background">
       {/* Laptop: sidebar */}
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r bg-surface lg:flex" aria-label="Menu">
-        <div className="px-5 py-4">{lockup(40)}</div>
-        <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-2">
+        <nav className="flex-1 space-y-5 overflow-y-auto px-3 pt-5 pb-2">
           {mine.map(s => <div key={s.key}>
             <p className="px-3 text-xs font-semibold tracking-wide text-slate-500 uppercase">{s.label}</p>
             <ul className="mt-1.5 space-y-0.5">
@@ -175,11 +174,9 @@ export function AppShell({ user, children, onChooseView }: { user: SessionUser; 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Above the bottom tabs (z-40), so the alerts sheet inside it covers them. */}
         <header className="sticky top-0 z-50 border-b bg-surface lg:border-b-0 lg:bg-background">
-          <div className="flex h-14 items-center justify-between gap-3 px-4 pt-[env(safe-area-inset-top)] sm:px-6">
-            {/* Phones and tablets: AREX × the center's logo (the menus name the section). Laptops: the page's name, as the
-                sidebar carries the logos. */}
-            <div className="min-w-0 lg:hidden">{lockup(38)}</div>
-            <h1 className="hidden truncate text-lg font-semibold lg:block">{page?.label ?? section.label}</h1>
+          <div className="flex h-14 items-center justify-between gap-3 px-4 pt-[env(safe-area-inset-top)] sm:px-6 lg:h-16">
+            {/* AREX × the center's logo, top left of the page at every size (not in the menu). The page's name is in the page. */}
+            <div className="min-w-0 shrink-0">{lockup(38)}</div>
             <div className="flex shrink-0 items-center gap-1">
               <span className="md:hidden"><InstallButton variant="icon" /></span>
               <UpdateButton />
@@ -189,14 +186,22 @@ export function AppShell({ user, children, onChooseView }: { user: SessionUser; 
             </div>
           </div>
           {/* Phone and tablet: this menu's pages as tabs */}
-          <nav aria-label={section.label} className="flex gap-1 px-4 sm:px-6 lg:hidden">
+          <nav aria-label={section.label} className="flex gap-1 overflow-x-auto px-4 [scrollbar-width:none] sm:px-6 lg:hidden">
             {section.pages.map(p => <Link key={p.href} href={p.href} aria-current={page === p ? "page" : undefined}
               className={cn("relative flex h-11 items-center px-3 text-sm font-medium text-slate-500", page === p && "text-brand-text")}>
               {p.label}{page === p && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-brand" aria-hidden />}</Link>)}
           </nav>
         </header>
 
-        <div className={cn("flex-1", bottomTabs && "pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0")}>{children}</div>
+        <div className={cn("flex-1", bottomTabs && "pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0")}>
+          {/* The page's name, in the page (not beside the logo): the section above it, the page in the serif. Meta Ads
+              draws its own, with the center and a refresh button beside it. */}
+          {section.key !== "meta" && <div className="mx-auto w-full max-w-6xl px-4 pt-5 sm:px-6 lg:pt-8">
+            <p className="flex items-center gap-1.5 text-xs font-bold tracking-[0.18em] text-brand-text uppercase"><section.icon className="size-4" aria-hidden />{section.label}</p>
+            <h1 className="mt-1 font-serif text-4xl text-ink sm:text-5xl">{page?.label ?? section.label}</h1>
+          </div>}
+          {children}
+        </div>
       </div>
 
       <InstallBanner aboveTabs={bottomTabs} />

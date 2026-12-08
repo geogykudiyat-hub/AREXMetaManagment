@@ -64,7 +64,7 @@ export function decryptMetaKey(stored: string) {
 
 /** In development only, META_GRAPH_URL points the app at a stand-in Meta. */
 export const standIn = () => process.env.NODE_ENV !== "production" && Boolean(process.env.META_GRAPH_URL);
-const graphBase = () => (standIn() ? process.env.META_GRAPH_URL!.replace(/\/$/, "") : "https://graph.facebook.com") + "/" + graphVersion;
+export const graphBase = () => (standIn() ? process.env.META_GRAPH_URL!.replace(/\/$/, "") : "https://graph.facebook.com") + "/" + graphVersion;
 
 type GraphError = { code?: number; message?: string; error_user_msg?: string };
 type GraphAnswer<T> = { http?: number; body?: T & { error?: GraphError }; error?: GraphError | null; network?: "not_opened" | "dropped" };
@@ -90,10 +90,10 @@ const words = (a: GraphAnswer<unknown>) => (a.error?.error_user_msg || a.error?.
 
 /* ---------------------------------------------------------------- who may see what */
 
-type Scope = { admin: boolean; centers: string[] };
+export type Scope = { admin: boolean; centers: string[] };
 
 /** The centers this person may see in Meta Ads. Sales staff get a 403. */
-async function scopeFor(user: SignedInUser): Promise<Scope> {
+export async function scopeFor(user: SignedInUser): Promise<Scope> {
   const access = await accessFor(user);
   // An administrator's chosen institution or center narrows the list (lib/org.ts viewCenterIds).
   if (access.admin) return { admin: true, centers: await viewCenterIds(user) ?? (await rows<{ id: string }>(sql`select id from org.centers`)).map(r => r.id) };
@@ -101,11 +101,11 @@ async function scopeFor(user: SignedInUser): Promise<Scope> {
   if (!managed.length) throw new AppError("Only an administrator or a center manager can open Meta Ads.", 403);
   return { admin: false, centers: managed };
 }
-function needCenter(scope: Scope, centerId: string) {
+export function needCenter(scope: Scope, centerId: string) {
   if (!scope.centers.includes(centerId)) throw new AppError("This center isn't one of yours.", 403);
   return centerId;
 }
-function needAdmin(scope: Scope) {
+export function needAdmin(scope: Scope) {
   if (!scope.admin) throw new AppError("Only an administrator can do this.", 403);
 }
 async function storeOf(centerId: string) {
@@ -117,11 +117,11 @@ async function needStore(storeId: string) {
   if (!row) throw new AppError("This ad account no longer exists. Reload and try again.", 404);
   return storeId;
 }
-const audit = (storeId: string | null, actor: number, action: string, detail: Row = {}) =>
+export const audit = (storeId: string | null, actor: number, action: string, detail: Row = {}) =>
   run(sql`insert into meta_ads.meta_ad_audit (store_id, actor, action, detail) values (${storeId}, ${actor}, ${action}, ${JSON.stringify(detail)}::jsonb)`);
 
 /** Tables missing (the migration not run yet) becomes a plain 503 instead of a crash. */
-async function guard<T>(work: () => Promise<T>) {
+export async function guard<T>(work: () => Promise<T>) {
   try { return await work(); } catch (e) {
     const code = (e as { code?: string; cause?: { code?: string } })?.code ?? (e as { cause?: { code?: string } })?.cause?.code;
     if (code === "42P01" || code === "42703") throw new AppError("Meta Ads isn't ready yet: run npm run db:migrate.", 503);
@@ -167,30 +167,43 @@ export const metaFlow = (user: SignedInUser, centerId: string) => guard(async ()
   const connected = Boolean(store?.ad_account_id && store?.offline_dataset_id && store?.key_saved);
   const sending = connected && Boolean(store?.send_enabled);
   const attention = Number(figures.held) + Number(figures.refused);
+  // Audiences now live on the Audience tab (sales.meta_lists), kept up to date while sending is on.
+  const [lists] = await rows<{ on: number; failed: number; synced_at: string | null; note: string | null }>(sql`
+    select count(*) filter (where enabled)::int "on", count(*) filter (where enabled and failed)::int failed, max(synced_at) synced_at,
+      (array_agg(note order by attempted_at desc) filter (where enabled and failed))[1] note
+    from sales.meta_lists where center_id = ${centerId}`);
+  const hourly = store?.sender_ran_at && Date.now() - new Date(String(store.sender_ran_at)).getTime() < 2 * 3_600_000;
   const checks = [
-    { label: "Linked to an ad account", ok: Boolean(store) },
-    { label: "Ad account and dataset saved", ok: Boolean(store?.ad_account_id && store?.offline_dataset_id) },
-    { label: "Key saved", ok: Boolean(store?.key_saved) },
-    { label: "Sending results to Meta", ok: sending },
-    { label: "Customer audience kept up to date", ok: Boolean(store?.audience_enabled) && !store?.audience_failed, optional: true },
-    { label: "Lookalike made", ok: Boolean(store?.lookalike), optional: true },
+    { label: "Sending switched on", ok: sending },
+    { label: "Offline dataset and key saved", ok: Boolean(store?.offline_dataset_id && store?.key_saved) },
+    { label: "Ad account ID saved", ok: Boolean(store?.ad_account_id) },
+    { label: figures.last_sent ? `Last purchase accepted ${agoWords(figures.last_sent)}` : "No purchase accepted yet", ok: Boolean(figures.last_sent), optional: !figures.last_sent },
+    { label: store?.sender_ran_at ? `Update ran ${agoWords(store.sender_ran_at)}` : "Update hasn't run yet", ok: Boolean(hourly), optional: !store?.sender_ran_at },
+    { label: lists.on ? lists.failed ? `${lists.failed} ${lists.failed === 1 ? "audience" : "audiences"} didn't update` : `Audiences updated ${agoWords(lists.synced_at)}` : "No audience switched on", ok: Boolean(lists.on) && !lists.failed, optional: !lists.on },
   ];
   const issues: Array<{ text: string; action: "report" | "setup" | "audience" | "none" }> = [];
   if (!connected) issues.push({ text: store ? "The ad account isn't fully set up." : "This center isn't linked to an ad account.", action: "setup" });
-  else if (!sending) issues.push({ text: "Sending results to Meta is switched off.", action: "setup" });
+  else if (!sending) issues.push({ text: "Sending results to Meta is switched off, so no purchase or audience goes to Meta.", action: "setup" });
   if (attention) issues.push({ text: `${attention} ${attention === 1 ? "result needs" : "results need"} a look.`, action: "report" });
-  if (scope.admin && store?.audience_failed) issues.push({ text: `The customer audience didn't update: ${store.audience_note ?? "Meta refused it"}.`, action: "audience" });
+  if (lists.failed) issues.push({ text: `An audience didn't update: ${lists.note ?? "Meta refused it"}.`, action: "audience" });
   // Managers see the flow, not the set-up: set-up issues become a plain note for them.
   const shownIssues = scope.admin ? issues : issues.map(i => i.action === "setup" ? { text: `${i.text} An administrator sets this up.`, action: "none" as const } : i);
   return {
     admin: scope.admin, centerId,
-    account: store ? { name: store.name, adAccount: store.ad_account_id, state: !connected ? "Not set up" : sending ? "Working · offline updates" : "Switched off", lastSent: figures.last_sent, audienceAt: store.audience_synced_at } : null,
+    account: store ? { name: store.name, adAccount: store.ad_account_id, state: !connected ? "Not set up" : sending ? "Working · offline updates" : "Switched off", lastSent: figures.last_sent, audienceAt: lists.synced_at, audiencesOn: lists.on } : null,
     sending, figures, attention,
-    band: !sending ? "off" : attention ? "attention" : "ok",
-    issues: shownIssues, setupNeeded: !connected || !sending, checks: scope.admin ? checks : checks.slice(0, 4),
+    band: !sending ? "off" : attention || lists.failed ? "attention" : "ok",
+    issues: shownIssues, setupNeeded: !connected || !sending, checks,
     quiet: !store?.sender_ran_at || Date.now() - new Date(String(store.sender_ran_at)).getTime() > 5 * 60_000,
   };
 });
+
+/** "2 h ago", for the checks. */
+function agoWords(at: unknown) {
+  if (!at) return "never";
+  const minutes = Math.round((Date.now() - new Date(String(at)).getTime()) / 60_000);
+  return minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : minutes < 1440 ? `${Math.round(minutes / 60)} h ago` : `${Math.round(minutes / 1440)} d ago`;
+}
 
 const statusFilter = { all: sql`true`, attention: sql`r.status in ('refused', 'unconfirmed', 'held')`, waiting: sql`r.status = 'waiting'`, sent: sql`r.status = 'sent'` } as const;
 export type ReportQuery = { centerId: string; days: 7 | 30 | 90; filter: keyof typeof statusFilter; q?: string; offset: number };
@@ -627,10 +640,11 @@ export async function metaDaily() {
   return { ok: true };
 }
 
-/** For value-tier lists (lib/meta-lists.ts): a center's ad account and key. Never leaves the server. */
+/** For audience lists (lib/meta-lists.ts): a center's ad account and key, only while "Send results to Meta" is on. Never leaves the server. */
 export async function centerConnection(centerId: string) {
   const [store] = await rows<{ account: string | null; cipher: string | null }>(sql`
-    select s.ad_account_id account, s.offline_key_cipher cipher from meta_ads.center_accounts a join meta_ads.meta_ad_stores s on s.store_id = a.store_id where a.center_id = ${centerId}`);
+    select s.ad_account_id account, s.offline_key_cipher cipher from meta_ads.center_accounts a join meta_ads.meta_ad_stores s on s.store_id = a.store_id
+    where a.center_id = ${centerId} and s.send_enabled`);
   if (!store?.account || !store.cipher) return null;
   return { account: store.account, token: decryptMetaKey(store.cipher) };
 }

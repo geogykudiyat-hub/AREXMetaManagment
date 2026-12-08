@@ -234,10 +234,23 @@ export const purchases = salesSchema.table("purchases", {
 export const metaLists = salesSchema.table("meta_lists", {
   id: text("id").primaryKey(),
   centerId: text("center_id").notNull().references(() => centers.id, { onDelete: "cascade" }),
-  kind: text("kind").notNull(), // "TIER" | "VALUE"
+  kind: text("kind").notNull(), // "TIER" | "VALUE" | "LABEL" | "CUSTOM"
   // Empty once the tier is deleted: the job then empties the list in Meta and removes this row.
   tierId: text("tier_id").references(() => valueTiers.id, { onDelete: "set null" }),
   enabled: boolean("enabled").notNull().default(false),
+  // LABEL lists (Meta Ads → Audience): one of Meta's audience labels, people who bought (or enquired) in one category
+  // or in every category ("ALL"), over the last `days` days. Emptied and removed once its category is deleted.
+  label: text("label"),
+  scope: text("scope"), // "ALL" | "CATEGORY"
+  categoryId: text("category_id").references(() => categories.id, { onDelete: "set null" }),
+  days: integer("days"),
+  name: text("name"),
+  // A 1% Lookalike of this list, made once Meta holds 100 people.
+  lookalike: boolean("lookalike").notNull().default(false),
+  lookalikeId: text("lookalike_id"),
+  lookalikeNote: text("lookalike_note"),
+  // CUSTOM lists: which enquiries go in (lib/meta-lists.ts customSources), for excluding them from adverts.
+  sources: text("sources").array(),
   metaId: text("meta_id"),
   sent: integer("sent").notNull().default(0),
   syncedAt: timestamp("synced_at", { withTimezone: true, mode: "string" }),
@@ -249,7 +262,12 @@ export const metaLists = salesSchema.table("meta_lists", {
 }, table => [
   uniqueIndex("uq_meta_lists_tier").on(table.centerId, table.tierId).where(sql`${table.kind} = 'TIER' and ${table.tierId} is not null`),
   uniqueIndex("uq_meta_lists_value").on(table.centerId).where(sql`${table.kind} = 'VALUE'`),
-  check("ck_meta_lists_kind", sql`${table.kind} in ('TIER', 'VALUE')`),
+  check("ck_meta_lists_kind", sql`${table.kind} in ('TIER', 'VALUE', 'LABEL', 'CUSTOM')`),
+  check("ck_meta_lists_custom", sql`${table.kind} <> 'CUSTOM' or (cardinality(${table.sources}) between 1 and 40 and ${table.scope} in ('ALL', 'CATEGORY') and ${table.days} between 30 and 1095 and ${table.name} is not null and (${table.label} is null or ${table.label} in ('HIGH_VALUE_CUSTOMERS', 'LOW_VALUE_CUSTOMERS', 'AT_RISK', 'DISENGAGED', 'GENERAL_CUSTOMERS', 'QUALIFIED_LEADS', 'DISQUALIFIED_LEADS', 'ENGAGED_USERS')))`),
+  check("ck_meta_lists_label", sql`${table.kind} <> 'LABEL' or (${table.label} in ('HIGH_VALUE_CUSTOMERS', 'LOW_VALUE_CUSTOMERS', 'AT_RISK', 'DISENGAGED', 'GENERAL_CUSTOMERS', 'QUALIFIED_LEADS', 'DISQUALIFIED_LEADS', 'ENGAGED_USERS') and ${table.scope} in ('ALL', 'CATEGORY') and ${table.days} between 30 and 1095 and ${table.name} is not null)`),
+  index("idx_meta_lists_center").on(table.centerId),
+  uniqueIndex("uq_meta_lists_label_category").on(table.centerId, table.label, table.categoryId, table.days).where(sql`${table.kind} = 'LABEL' and ${table.scope} = 'CATEGORY' and ${table.categoryId} is not null`),
+  uniqueIndex("uq_meta_lists_label_all").on(table.centerId, table.label, table.days).where(sql`${table.kind} = 'LABEL' and ${table.scope} = 'ALL'`),
 ]);
 
 /** Who is in each list in Meta now (scrambled phone only), so each update sends only the changes. */
