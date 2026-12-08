@@ -7,6 +7,12 @@ export const accountsSchema = pgSchema("accounts");
 export const signInSchema = pgSchema("sign_in");
 export const orgSchema = pgSchema("org");
 export const salesSchema = pgSchema("sales");
+export const audienceSchema = pgSchema("audience");
+
+// Split tables (db/migrations/0019_split_by_center.sql): customers is kept as one table per institution; purchases,
+// center customers, Meta list members and audience people as one table per institution holding one table per center.
+// Postgres partitions do that; drizzle-kit can't describe them, so these tables change only through hand-written
+// migrations, and their keys always include institution_id (and center_id).
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
@@ -185,25 +191,27 @@ export const valueTiers = orgSchema.table("value_tiers", {
 
 /* ------------------------------------------------------------------ customers and what they bought (schema sales) */
 
-/** One person per phone number within an institution, however many centers they buy at. */
+/** One person per phone number within an institution, however many centers they buy at. One table per institution. */
 export const customers = salesSchema.table("customers", {
-  id: text("id").primaryKey(),
+  id: text("id").notNull(),
   institutionId: text("institution_id").notNull().references(() => institutions.id, { onDelete: "cascade" }),
   // As enquiries keep them: 9876543210, or +447700900123 abroad.
   phone: text("phone").notNull(),
   name: text("name").notNull().default(""),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
-}, table => [uniqueIndex("uq_customers_phone").on(table.institutionId, table.phone)]);
+}, table => [primaryKey({ columns: [table.id, table.institutionId] }), uniqueIndex("uq_customers_phone").on(table.institutionId, table.phone)]);
 
 /**
  * One sale at one center: from an enquiry marked sold, a walk-in added by hand, or a row of an uploaded file. A
  * customer's tier at a center is their spend there over the last 12 months, against that center's value tiers.
  */
 export const purchases = salesSchema.table("purchases", {
-  id: text("id").primaryKey(),
-  customerId: text("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),
+  id: text("id").notNull(),
+  customerId: text("customer_id").notNull(),
   centerId: text("center_id").notNull().references(() => centers.id),
+  // The institution's table it lives in (always the center's institution).
+  institutionId: text("institution_id").notNull(),
   // The enquiry it closed (enquiries.enquiries.id); reopening that enquiry removes the purchase.
   enquiryId: text("enquiry_id"),
   value: bigint("value", { mode: "number" }).notNull(),
@@ -217,8 +225,10 @@ export const purchases = salesSchema.table("purchases", {
   createdBy: integer("created_by"),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, table => [
-  uniqueIndex("uq_purchases_enquiry").on(table.enquiryId),
-  uniqueIndex("uq_purchases_import").on(table.centerId, table.importKey),
+  primaryKey({ columns: [table.id, table.institutionId, table.centerId] }),
+  foreignKey({ columns: [table.customerId, table.institutionId], foreignColumns: [customers.id, customers.institutionId] }).onDelete("cascade"),
+  uniqueIndex("uq_purchases_enquiry").on(table.enquiryId, table.institutionId, table.centerId),
+  uniqueIndex("uq_purchases_import").on(table.centerId, table.importKey, table.institutionId),
   index("idx_purchases_center").on(table.centerId, table.boughtAt),
   index("idx_purchases_customer").on(table.customerId),
   index("idx_purchases_sold_by").on(table.soldBy),
@@ -275,4 +285,48 @@ export const metaListMembers = salesSchema.table("meta_list_members", {
   listId: text("list_id").notNull().references(() => metaLists.id, { onDelete: "cascade" }),
   phoneHash: text("phone_hash").notNull(),
   value: bigint("value", { mode: "number" }),
-}, table => [primaryKey({ columns: [table.listId, table.phoneHash] })]);
+  institutionId: text("institution_id").notNull(),
+  centerId: text("center_id").notNull(),
+}, table => [primaryKey({ columns: [table.listId, table.phoneHash, table.institutionId, table.centerId] })]);
+
+/**
+ * A customer as one center sees them, kept up to date from purchases by the database (sales.refresh_center_customer);
+ * spend_12m is refreshed daily too, as old purchases age out. What the Customers screen and tiers read.
+ */
+export const centerCustomers = salesSchema.table("center_customers", {
+  institutionId: text("institution_id").notNull(),
+  centerId: text("center_id").notNull(),
+  customerId: text("customer_id").notNull(),
+  firstBoughtAt: timestamp("first_bought_at", { withTimezone: true, mode: "string" }).notNull(),
+  lastBoughtAt: timestamp("last_bought_at", { withTimezone: true, mode: "string" }).notNull(),
+  visits: integer("visits").notNull(),
+  lifetime: bigint("lifetime", { mode: "number" }).notNull(),
+  spend12m: bigint("spend_12m", { mode: "number" }).notNull(),
+  categories: text("categories").array().notNull().default(sql`'{}'`),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, table => [primaryKey({ columns: [table.customerId, table.institutionId, table.centerId] })]);
+
+/**
+ * Everyone a center knows, enquired or bought, ready for Meta: scrambled phone and country only. Kept up to date by
+ * the database from enquiries, center customers and the opt-out list (audience.refresh_person). Never write to it.
+ */
+export const people = audienceSchema.table("people", {
+  institutionId: text("institution_id").notNull(),
+  centerId: text("center_id").notNull(),
+  phoneHash: text("phone_hash").notNull(),
+  countryHash: text("country_hash"),
+  enquiries: integer("enquiries").notNull().default(0),
+  firstEnquiryAt: timestamp("first_enquiry_at", { withTimezone: true, mode: "string" }),
+  lastEnquiryAt: timestamp("last_enquiry_at", { withTimezone: true, mode: "string" }),
+  lastStatus: text("last_status"),
+  lastSource: text("last_source"),
+  enquiryCategories: text("enquiry_categories").array().notNull().default(sql`'{}'`),
+  visits: integer("visits").notNull().default(0),
+  firstBoughtAt: timestamp("first_bought_at", { withTimezone: true, mode: "string" }),
+  lastBoughtAt: timestamp("last_bought_at", { withTimezone: true, mode: "string" }),
+  lifetime: bigint("lifetime", { mode: "number" }).notNull().default(0),
+  spend12m: bigint("spend_12m", { mode: "number" }).notNull().default(0),
+  boughtCategories: text("bought_categories").array().notNull().default(sql`'{}'`),
+  optedOut: boolean("opted_out").notNull().default(false),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, table => [primaryKey({ columns: [table.phoneHash, table.institutionId, table.centerId] })]);

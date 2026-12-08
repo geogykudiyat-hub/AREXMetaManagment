@@ -13,7 +13,7 @@ import { AppError, type SignedInUser } from "@/lib/session";
 
 type Db = Pick<ReturnType<typeof getDb>, "execute">;
 type Row = Record<string, unknown>;
-/** How far back spend counts towards a tier. */
+/** How far back spend counts towards a tier. The same 365 days as sales.refresh_center_customer (db/migrations/0019). */
 export const tierWindowDays = 365;
 const pageSize = 50;
 const rows = async <T = Row>(db: Db, query: SQL) => (await db.execute(query)) as unknown as T[];
@@ -55,24 +55,17 @@ export type ListQuery = { centerId: string; tier?: string; category?: string; q?
 export async function listCustomers(user: SignedInUser, query: ListQuery) {
   const access = await accessFor(user);
   const { all } = await visibleCenter(access, query.centerId);
-  const since = new Date(Date.now() - tierWindowDays * 86_400_000).toISOString();
-  const scope = all ? sql`` : sql`and p.customer_id in (select customer_id from sales.purchases where center_id = ${query.centerId} and sold_by = ${user.id})`;
+  const scope = all ? sql`` : sql`and cc.customer_id in (select customer_id from sales.purchases where center_id = ${query.centerId} and sold_by = ${user.id})`;
   const search = (query.q ?? "").trim();
   const digits = search.replace(/\D/g, "");
   const match = search ? sql`and (cu.name ilike ${"%" + search.replace(/[\\%_]/g, m => "\\" + m) + "%"} ${digits.length >= 3 ? sql`or cu.phone like ${"%" + digits + "%"}` : sql``})` : sql``;
   const [result] = await rows<{ summary: Row[]; rows: Row[]; tiers: Row[] }>(getDb(), sql`
-    with p as (
-      select p.customer_id, p.value, p.categories, p.bought_at from sales.purchases p where p.center_id = ${query.centerId} ${scope}),
-    s as (
-      select customer_id, coalesce(sum(value) filter (where bought_at >= ${since}), 0)::bigint spend, sum(value)::bigint lifetime,
-        count(*)::int buys, max(bought_at) last
-      from p group by customer_id),
-    c as (
-      select s.*, cu.name, cu.phone,
-        (select array_agg(distinct x) from p p2, unnest(p2.categories) x where p2.customer_id = s.customer_id) cats,
-        (select t.id from org.value_tiers t where t.center_id = ${query.centerId} and t.min_value <= s.spend order by t.min_value desc limit 1) tier
-      from s join sales.customers cu on cu.id = s.customer_id
-      where true ${match}),
+    with c as (
+      -- The customer as this center sees them (sales.center_customers, kept up to date from purchases).
+      select cc.customer_id, cc.spend_12m spend, cc.lifetime, cc.visits buys, cc.last_bought_at last, cc.categories cats, cu.name, cu.phone,
+        (select t.id from org.value_tiers t where t.center_id = ${query.centerId} and t.min_value <= cc.spend_12m order by t.min_value desc limit 1) tier
+      from sales.center_customers cc join sales.customers cu on cu.id = cc.customer_id and cu.institution_id = cc.institution_id
+      where cc.center_id = ${query.centerId} ${scope} ${match}),
     f as (select * from c where ${query.category ?? null}::text is null or ${query.category ?? null}::text = any (cats))
     select
       (select coalesce(jsonb_agg(jsonb_build_object('tier', tier, 'count', n, 'total', total)), '[]') from (select tier, count(*)::int n, sum(spend)::bigint total from f group by tier) x) summary,
@@ -91,7 +84,7 @@ async function visibleCustomer(user: SignedInUser, centerId: string, customerId:
   const { all, institutionId } = await visibleCenter(access, centerId);
   const db = getDb();
   const [customer] = await rows<{ id: string; name: string; phone: string }>(db, sql`select id, name, phone from sales.customers where id = ${customerId} and institution_id = ${institutionId}`);
-  const mine = all ? true : (await rows(db, sql`select 1 from sales.purchases where customer_id = ${customerId} and center_id = ${centerId} and sold_by = ${user.id} limit 1`)).length > 0;
+  const mine = all ? true : (await rows(db, sql`select 1 from sales.purchases where institution_id = ${institutionId} and center_id = ${centerId} and customer_id = ${customerId} and sold_by = ${user.id} limit 1`)).length > 0;
   if (!customer || !mine) throw new AppError("This customer isn't one of yours.", 404);
   return customer;
 }
@@ -142,10 +135,9 @@ export async function setMetaOut(user: SignedInUser, centerId: string, customerI
 export async function spendAt(user: SignedInUser, centerId: string, phone: string) {
   const access = await accessFor(user);
   const { institutionId } = await sellingCenter(access, centerId);
-  const since = new Date(Date.now() - tierWindowDays * 86_400_000).toISOString();
   const [row] = await rows<{ spend: number; tiers: Row[] }>(getDb(), sql`
-    select coalesce((select sum(p.value) from sales.purchases p join sales.customers c on c.id = p.customer_id
-        where c.institution_id = ${institutionId} and c.phone = ${phone} and p.center_id = ${centerId} and p.bought_at >= ${since}), 0)::bigint spend,
+    select coalesce((select cc.spend_12m from sales.center_customers cc join sales.customers c on c.id = cc.customer_id and c.institution_id = cc.institution_id
+        where cc.institution_id = ${institutionId} and cc.center_id = ${centerId} and c.phone = ${phone}), 0)::bigint spend,
       (select coalesce(jsonb_agg(jsonb_build_object('label', label, 'minValue', min_value) order by min_value desc), '[]') from org.value_tiers where center_id = ${centerId}) tiers`);
   return { spend: Number(row?.spend ?? 0), tiers: row?.tiers ?? [] };
 }
@@ -169,8 +161,8 @@ async function insertPurchases(db: Db, at: { institutionId: string; centerId: st
         name = case when excluded.name <> '' then excluded.name else sales.customers.name end, updated_at = now()
       returning id, phone),
     added as (
-      insert into sales.purchases (id, customer_id, center_id, enquiry_id, value, categories, source, sold_by, bought_at, import_key, created_by)
-      select gen_random_uuid()::text, people.id, ${at.centerId}, ${enquiryId ?? null}, i.value, string_to_array(i.cats, ','), ${source},
+      insert into sales.purchases (id, customer_id, center_id, institution_id, enquiry_id, value, categories, source, sold_by, bought_at, import_key, created_by)
+      select gen_random_uuid()::text, people.id, ${at.centerId}, ${at.institutionId}, ${enquiryId ?? null}, i.value, string_to_array(i.cats, ','), ${source},
         ${source === "UPLOAD" ? null : by}, i.bought_at, i.key, ${by}
       from input i join people on people.phone = i.phone
       on conflict do nothing returning 1)
@@ -198,6 +190,12 @@ export async function recordEnquirySale(db: Db, user: SignedInUser, prepared: Aw
 /** Reopening a sold enquiry takes its sale back out. */
 export async function removeEnquirySale(db: Db, enquiryId: string) {
   await db.execute(sql`delete from sales.purchases where enquiry_id = ${enquiryId} and source = 'ENQUIRY'`);
+}
+
+/** The daily job: 12-month spend falls as old purchases age out. Answers how many center customers changed. */
+export async function refreshSpend() {
+  const [row] = await rows<{ changed: number }>(getDb(), sql`select sales.refresh_spend_12m() changed`);
+  return { changed: row?.changed ?? 0 };
 }
 
 /** A customer who bought without an enquiry. */

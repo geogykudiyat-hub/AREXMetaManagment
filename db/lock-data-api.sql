@@ -7,7 +7,7 @@
 DO $$
 DECLARE
   t record; api_role text; s text;
-  schemas text[] := ARRAY['accounts', 'sign_in', 'enquiries', 'shop', 'meta_ads', 'org', 'sales'];
+  schemas text[] := ARRAY['accounts', 'sign_in', 'enquiries', 'shop', 'meta_ads', 'org', 'sales', 'audience'];
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'arex_meta_management_app') THEN
     CREATE ROLE arex_meta_management_app NOLOGIN;

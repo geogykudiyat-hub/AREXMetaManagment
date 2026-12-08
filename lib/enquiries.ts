@@ -115,6 +115,8 @@ export async function callEnquiries<T = unknown>(user: SignedInUser, fn: string,
     row.created_by = me;
     // The center it is registered to: checked against what this person may register to (lib/org.ts).
     row.center_id = await enquiryCenter(user, row.center_id);
+    // Every enquiry is kept in its center's own table (db/migrations/0019), so one needs a center.
+    if (!row.center_id) throw new AppError("Add a center first: every enquiry belongs to one.", 409);
     if (!admin || typeof row.owner_id !== "string") row.owner_id = me;
     if (row.owner_id !== me) { row.assigned_by = me; }
     // Checked here too: the browser may hold days off a few minutes old.

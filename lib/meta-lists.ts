@@ -1,6 +1,5 @@
 import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db";
-import { tierWindowDays } from "@/lib/customers";
 import { centerConnection, graphBase } from "@/lib/meta-ads";
 import { lookalikeSpec } from "@/lib/meta-rules";
 import { accessFor } from "@/lib/org";
@@ -199,13 +198,12 @@ function wanted(list: ListRow, categoryName: string | null) {
   if (!list.enabled || (list.kind === "TIER" && !list.tier_id) || (list.kind !== "TIER" && list.kind !== "VALUE" && list.scope === "CATEGORY" && !list.category_id)) return nobody;
   if (list.kind === "CUSTOM") return custom({ center_id: list.center_id, sources: list.sources ?? [], category_id: list.category_id, days: list.days! }, categoryName);
   if (list.kind === "LABEL") return labelled({ center_id: list.center_id, label: list.label!, category_id: list.category_id, days: list.days! }, categoryName);
-  const since = new Date(Date.now() - tierWindowDays * 86_400_000).toISOString();
+  // The center's Meta-ready people (audience.people): scrambled phone and 12-month spend, opt-outs already marked.
   return sql`
-    select enquiries.enq_phone_hash(c.phone) phone_hash, s.spend value from (
-      select customer_id, sum(value)::bigint spend from sales.purchases where center_id = ${list.center_id} and bought_at >= ${since} group by customer_id) s
-    join sales.customers c on c.id = s.customer_id
-    where s.spend > 0 and ${allowed(sql`c.phone`)}
-      ${list.kind === "TIER" ? sql`and ${list.tier_id} = (select t.id from org.value_tiers t where t.center_id = ${list.center_id} and t.min_value <= s.spend order by t.min_value desc limit 1)` : sql``}`;
+    select pe.phone_hash, pe.spend_12m value from audience.people pe
+    where pe.institution_id = (select institution_id from org.centers where id = ${list.center_id}) and pe.center_id = ${list.center_id}
+      and pe.spend_12m > 0 and not pe.opted_out
+      ${list.kind === "TIER" ? sql`and ${list.tier_id} = (select t.id from org.value_tiers t where t.center_id = ${list.center_id} and t.min_value <= pe.spend_12m order by t.min_value desc limit 1)` : sql``}`;
 }
 
 async function graph(path: string, token: string, method: "POST" | "DELETE", body: Record<string, unknown>) {
@@ -224,17 +222,17 @@ const gone = (list: ListRow & { removing?: boolean }) => (list.kind === "TIER" &
 /** Brings one list in step with who should be in it. Answers what happened, for the screen. */
 async function syncList(listId: string, connection: { account: string; token: string }) {
   const db = getDb();
-  const [list] = await rows<ListRow & { id: string; meta_id: string | null; center: string; tier: string | null; category: string | null; name: string | null; lookalike: boolean; lookalike_id: string | null; created_meta: boolean }>(sql`
+  const [list] = await rows<ListRow & { id: string; institution_id: string; meta_id: string | null; center: string; tier: string | null; category: string | null; name: string | null; lookalike: boolean; lookalike_id: string | null; created_meta: boolean }>(sql`
     update sales.meta_lists l set claimed_at = now() from org.centers c
     where l.id = ${listId} and c.id = l.center_id and (l.claimed_at is null or l.claimed_at < now() - interval '10 minutes')
-    returning l.id, l.kind, l.center_id, l.tier_id, l.enabled, l.meta_id, l.label, l.scope, l.category_id, l.days, l.name, l.lookalike, l.lookalike_id, to_jsonb(l.sources) sources,
+    returning l.id, l.kind, l.center_id, c.institution_id, l.tier_id, l.enabled, l.meta_id, l.label, l.scope, l.category_id, l.days, l.name, l.lookalike, l.lookalike_id, to_jsonb(l.sources) sources,
       c.name center, (select label from org.value_tiers where id = l.tier_id) tier, (select name from org.categories where id = l.category_id) category,
       l.synced_at is null created_meta`);
   if (!list) return; // another run has it
   try {
     const [diff] = await rows<{ add: Array<[string, number]>; remove: string[]; want: number }>(sql`
       with want as materialized (${wanted(list, list.category)}),
-      have as materialized (select phone_hash, value from sales.meta_list_members where list_id = ${list.id})
+      have as materialized (select phone_hash, value from sales.meta_list_members where institution_id = ${list.institution_id} and center_id = ${list.center_id} and list_id = ${list.id})
       select (select count(*)::int from want) want,
         coalesce((select jsonb_agg(jsonb_build_array(w.phone_hash, w.value)) from want w left join have h using (phone_hash)
           where h.phone_hash is null or (${list.kind} = 'VALUE' and h.value is distinct from w.value)), '[]') add,
@@ -263,7 +261,7 @@ async function syncList(listId: string, connection: { account: string; token: st
       for (let i = 0; i < diff.remove.length; i += chunk) {
         const part = diff.remove.slice(i, i + chunk);
         await graph(`${metaId}/users`, connection.token, "DELETE", { payload: { schema: value ? "PHONE" : "PHONE_SHA256", data: part } });
-        await db.execute(sql`delete from sales.meta_list_members where list_id = ${list.id} and phone_hash in ${part}`);
+        await db.execute(sql`delete from sales.meta_list_members where institution_id = ${list.institution_id} and center_id = ${list.center_id} and list_id = ${list.id} and phone_hash in ${part}`);
       }
       for (let i = 0; i < diff.add.length; i += chunk) {
         const part = diff.add.slice(i, i + chunk);
@@ -271,13 +269,13 @@ async function syncList(listId: string, connection: { account: string; token: st
           ? { payload: { schema: ["PHONE", "LOOKALIKE_VALUE"], data: part.map(([hash, spend]) => [hash, Number(spend)]) } }
           : { payload: { schema: "PHONE_SHA256", data: part.map(([hash]) => hash) } });
         await db.execute(sql`
-          insert into sales.meta_list_members (list_id, phone_hash, value)
-          select ${list.id}, x->>0, (x->>1)::bigint from jsonb_array_elements(${JSON.stringify(part)}::text::jsonb) x
-          on conflict (list_id, phone_hash) do update set value = excluded.value`);
+          insert into sales.meta_list_members (list_id, phone_hash, value, institution_id, center_id)
+          select ${list.id}, x->>0, (x->>1)::bigint, ${list.institution_id}, ${list.center_id} from jsonb_array_elements(${JSON.stringify(part)}::text::jsonb) x
+          on conflict (list_id, phone_hash, institution_id, center_id) do update set value = excluded.value`);
       }
     }
     if (gone(list)) { await db.execute(sql`delete from sales.meta_lists where id = ${list.id}`); return; }
-    await db.execute(sql`update sales.meta_lists set sent = (select count(*)::int from sales.meta_list_members where list_id = ${list.id}),
+    await db.execute(sql`update sales.meta_lists set sent = (select count(*)::int from sales.meta_list_members where institution_id = ${list.institution_id} and center_id = ${list.center_id} and list_id = ${list.id}),
       synced_at = now(), attempted_at = now(), failed = false, note = null, claimed_at = null where id = ${list.id}`);
     // The 1% Lookalike, once Meta holds enough people. Never in the run that made the list: Meta is still processing it.
     if (list.kind === "LABEL" && list.lookalike && list.enabled && !list.lookalike_id && metaId && !madeNow && diff.want >= metaMinimumPeople) {
@@ -331,11 +329,9 @@ export async function deleteInMeta(centerId: string, ids: Array<string | null>) 
 
 /** One center's lists and the spread of 12-month spend, for live counts as the tier amounts are typed. */
 export async function centerMeta(centerId: string, admin: boolean) {
-  const since = new Date(Date.now() - tierWindowDays * 86_400_000).toISOString();
   // [spend, how many customers spent exactly that]: no names or numbers, and far fewer rows than customers.
   const spends = (await rows<{ spend: number; n: number }>(sql`
-    select spend, count(*)::int n from (select customer_id, sum(value)::bigint spend from sales.purchases where center_id = ${centerId} and bought_at >= ${since} group by customer_id) s
-    where spend > 0 group by spend order by spend`)).map(r => [Number(r.spend), r.n] as [number, number]);
+    select spend_12m spend, count(*)::int n from sales.center_customers where center_id = ${centerId} and spend_12m > 0 group by spend_12m order by spend_12m`)).map(r => [Number(r.spend), r.n] as [number, number]);
   if (!admin) return { spends };
   const lists = await rows(sql`select id, kind, tier_id "tierId", enabled, sent, synced_at "syncedAt", failed, note from sales.meta_lists where center_id = ${centerId}`);
   return { spends, lists, ready: await metaReady(centerId) };

@@ -4,7 +4,7 @@ import postgres from "postgres";
 import * as schema from "./schema";
 
 /** The schemas plain table names are looked up in. Keep in step with db/schema.ts and db/lock-data-api.sql. */
-export const schemaNames = ["accounts", "sign_in", "enquiries", "shop", "meta_ads", "org", "sales"];
+export const schemaNames = ["accounts", "sign_in", "enquiries", "shop", "meta_ads", "org", "sales", "audience"];
 
 /** Any database not on this computer is reached over an encrypted connection, whatever the connection string says. */
 export function databaseSsl(url: string) {

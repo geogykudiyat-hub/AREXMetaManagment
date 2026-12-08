@@ -110,6 +110,8 @@ export async function transferEnquiries(user: SignedInUser, input: { ids: string
       from old where e.id = old.id
       returning e.id, old.no "oldNo", e.no "newNo", (select name from org.centers where id = old.center_id) "oldCenter"`)) as unknown as Array<{ id: string; oldNo: number; newNo: number; oldCenter: string | null }>;
     if (moved.length !== ids.length) throw new AppError("Some of these enquiries changed meanwhile. Reload and try again.", 409);
+    // Moving to another center moves the rows to that center's tables; cleared alerts start afresh, as for any handover.
+    await tx.execute(sql`delete from enquiries.alert_dismissals where enquiry_id in ${ids}`);
     await tx.execute(sql`insert into enquiries.enquiry_events (enquiry_id, actor_id, action, detail)
       select id, ${me}, 'Transferred', ${detail} from enquiries.enquiries where id in ${ids}`);
     const renumbered = moved.filter(m => m.oldNo !== m.newNo);
