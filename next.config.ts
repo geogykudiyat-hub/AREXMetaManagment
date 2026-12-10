@@ -34,6 +34,10 @@ const appVersion = process.env.APP_VERSION;
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   env: { NEXT_PUBLIC_APP_VERSION: appVersion },
+  // The security contact file, where researchers expect it (app/(legal)/security.txt).
+  async rewrites() {
+    return [{ source: "/.well-known/security.txt", destination: "/security.txt" }];
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

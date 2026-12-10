@@ -10,6 +10,7 @@ import { applyTheme } from "@/components/theme";
 import { InstallBanner, InstallButton } from "@/components/pwa";
 import { signOut, type SessionUser } from "@/components/use-session";
 import { OutcomeHost } from "@/components/enquiries/outcome-window";
+import { ProfileButton, SidebarLegalLinks } from "@/components/profile-menu";
 import { enq, useStaff } from "@/components/enquiries/shared";
 import { logoUrl, useOrg } from "@/components/org/shared";
 import { cn } from "@/lib/utils";
@@ -157,6 +158,7 @@ export function AppShell({ user, children, onChooseView }: { user: SessionUser; 
           <p className="truncate px-3 text-sm font-medium">{user.fullName}</p>
           <InstallButton variant="sidebar" />
           <button type="button" onClick={() => void signOut()} className="mt-1 flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm text-slate-600 hover:bg-slate-100"><LogOut className="size-4" aria-hidden />Sign out</button>
+          <SidebarLegalLinks />
         </div>
       </aside>
 
@@ -182,7 +184,8 @@ export function AppShell({ user, children, onChooseView }: { user: SessionUser; 
               <UpdateButton />
               {view && <button type="button" onClick={onChooseView} aria-label="Admin home" title="Admin home" className="flex size-11 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100"><LayoutGrid className="size-5" aria-hidden /></button>}
               <AlertBell />
-              <button type="button" onClick={() => void signOut()} aria-label="Sign out" title="Sign out" className="flex size-11 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 md:hidden"><LogOut className="size-5" aria-hidden /></button>
+              {/* Phone and tablet: the profile (name, e-mail, legal pages, Sign out). On laptops they are in the sidebar. */}
+              <span className="lg:hidden"><ProfileButton user={user} role={admin ? "Administrator" : org?.me.manages ? "Manager" : "Sales"} /></span>
             </div>
           </div>
           {/* Phone and tablet: this menu's pages as tabs */}
