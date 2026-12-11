@@ -15,6 +15,7 @@ import {
 } from "@/components/customers/shared";
 import { ActiveChips, ChoiceChips, FilterGroup, FiltersButton, type ActiveFilter } from "@/components/filters";
 import { cn } from "@/lib/utils";
+import { DateField } from "@/components/ui/date-field";
 
 const centerKey = "arex-customers-center";
 const sources = { ENQUIRY: "From enquiry", WALK_IN: "Walk-in", UPLOAD: "Uploaded" } as const;
@@ -169,7 +170,7 @@ function AddCustomer({ center, categories, onClose, onSaved }: { center: Org["ce
         {categories.length ? <CategoryTiles categories={categories} chosen={chosen} onChange={ids => { setChosen(ids); setProblem(""); }} /> : <p className="text-sm text-amber-800">No categories yet. An administrator adds them in Setup.</p>}</fieldset>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="grid gap-1.5 text-sm font-medium">Amount (₹)<Input inputMode="numeric" required value={v.amount} onChange={set("amount")} placeholder="2450" className={field} /></label>
-        <label className="grid gap-1.5 text-sm font-medium">Date<Input type="date" required max={todayIst()} value={v.date} onChange={set("date")} className={field} /></label>
+        <label className="grid gap-1.5 text-sm font-medium">Date<DateField required hint="Pick a date" max={todayIst()} value={v.date} onChange={set("date")} /></label>
       </div>
       {problem && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{problem}</p>}
       <Button type="submit" disabled={busy || !categories.length} className="h-11 w-full rounded-xl text-[15px] font-semibold">{busy ? "Adding…" : "Add customer"}</Button>

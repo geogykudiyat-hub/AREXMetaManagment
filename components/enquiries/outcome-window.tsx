@@ -11,6 +11,7 @@ import {
 } from "@/lib/enquiry-schedule";
 import { calendarFor, refreshOrgIfOld, useOrg } from "@/components/org/shared";
 import { cn } from "@/lib/utils";
+import { DateField } from "@/components/ui/date-field";
 
 const ist = { timeZone: "Asia/Kolkata" } as const;
 /** The time a save happens (read when Save is pressed, not while drawing). */
@@ -162,7 +163,7 @@ function OutcomeWindow({ call, onClose }: { call: PendingCall; onClose: () => vo
         {!closing && <div className="rounded-xl border p-3">
           <label className="flex min-h-8 items-center gap-3 text-sm font-medium"><input type="checkbox" checked={later} onChange={event => setLater(event.target.checked)} className="size-5 accent-[var(--color-brand)]" />Asked to be called later</label>
           {later && <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            <label className="grid gap-1.5 text-sm font-medium">Day<input type="date" value={laterDay} min={todayIso()} max={todayIso(180)} onChange={event => { setLaterDate(event.target.value); setProblem(null); }} className={field} aria-invalid={problem?.on === "later"} /></label>
+            <label className="grid gap-1.5 text-sm font-medium">Day<DateField hint="Pick a day" value={laterDay} min={todayIso()} max={todayIso(180)} onChange={event => { setLaterDate(event.target.value); setProblem(null); }} aria-invalid={problem?.on === "later"} /></label>
             <label className="grid gap-1.5 text-sm font-medium">Part of the day<select value={laterPart} onChange={event => { setLaterName(cal.windows[Number(event.target.value)]?.name ?? ""); setProblem(null); }} className={field}>
               {cal.windows.map((w, i) => <option key={w.name} value={i}>{w.name} ({timeText(w.from)}–{timeText(w.to)})</option>)}</select></label>
             {problem?.on === "later" && <p role="alert" className="text-sm text-rose-700 sm:col-span-2">{problem.text}</p>}

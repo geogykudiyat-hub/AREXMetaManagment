@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { labels, sources, statuses } from "@/components/enquiries/shared";
 import { dayStart } from "@/lib/enquiry-schedule";
 import { cn } from "@/lib/utils";
+import { DateField } from "@/components/ui/date-field";
 
 /** What the call queue is narrowed to. Remembered on this device per person, except the search. */
 export type Filters = { center: string; state: string; label: string; source: string; mine: boolean; sort: string; added: Added; from: string; to: string };
@@ -98,8 +99,8 @@ export function FilterPanel({ q, onQ, f, onChange, centers, manage, added, onAdd
             {count && added?.[count] !== undefined && <span className={cn("rounded-full px-1.5 text-xs", f.added === key ? "bg-white/20" : "bg-brand-soft text-brand-text")}>{added[count]}</span>}
           </>])} />
           {f.added === "pick" && <div className="mt-2 grid grid-cols-2 gap-2">
-            <label className="grid gap-1 text-xs font-medium text-slate-600">From<input type="date" value={f.from} max={f.to || undefined} onChange={event => set("from", event.target.value)} className={select} /></label>
-            <label className="grid gap-1 text-xs font-medium text-slate-600">To<input type="date" value={f.to} min={f.from || undefined} onChange={event => set("to", event.target.value)} className={select} /></label>
+            <label className="grid gap-1 text-xs font-medium text-slate-600">From<DateField hint="Any" value={f.from} max={f.to || undefined} onChange={event => set("from", event.target.value)} /></label>
+            <label className="grid gap-1 text-xs font-medium text-slate-600">To<DateField hint="Any" value={f.to} min={f.from || undefined} onChange={event => set("to", event.target.value)} /></label>
           </div>}
         </FilterGroup>
       </FiltersButton>

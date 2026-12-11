@@ -8,6 +8,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { errorText, orgSave, type CenterDetail } from "@/components/org/shared";
 import { calendarProblem, dayNames, istDate, timeText, type CallWindow, type DayOff } from "@/lib/enquiry-schedule";
 import { cn } from "@/lib/utils";
+import { DateField } from "@/components/ui/date-field";
 
 /**
  * Design option A (8 Dec): the "Hours and days off" tab of a center. Call hours (the days calls are made and the parts
@@ -84,8 +85,8 @@ function CallHours({ detail, onSaved }: { detail: CenterDetail; onSaved: () => P
             <Button type="button" variant="ghost" aria-label={`Remove ${r.name || "this part of the day"}`} disabled={rows.length === 1} onClick={() => { setRows(rows.filter((_, j) => j !== i)); setProblem(""); }}
               className="size-11 shrink-0 text-slate-500"><Trash2 /></Button>
           </div>
-          <label className="grid min-w-0 gap-1 text-xs font-medium text-slate-600">From<Input type="time" step={900} value={r.from} onChange={e => update(i, { from: e.target.value })} className="h-11 text-base sm:text-sm" /></label>
-          <label className="grid min-w-0 gap-1 text-xs font-medium text-slate-600">To<Input type="time" step={900} value={r.to} onChange={e => update(i, { to: e.target.value })} className="h-11 text-base sm:text-sm" /></label>
+          <label className="grid min-w-0 gap-1 text-xs font-medium text-slate-600">From<DateField type="time" step={900} value={r.from} onChange={e => update(i, { from: e.target.value })} /></label>
+          <label className="grid min-w-0 gap-1 text-xs font-medium text-slate-600">To<DateField type="time" step={900} value={r.to} onChange={e => update(i, { to: e.target.value })} /></label>
         </li>)}
       </ul>
       {rows.length < 6 && <Button type="button" variant="ghost" className="mt-2 h-11 rounded-xl text-brand-text" onClick={() => { const last = windows.at(-1)?.to ?? 540; setRows([...rows, { name: "", from: toTime(Math.min(last, 1380)), to: toTime(Math.min(last + 120, 1440 - 1)) }]); }}><Plus />Add a part of the day</Button>}
@@ -170,8 +171,8 @@ function AddDayOff({ kind, detail, onClose, onSaved }: { kind: "closed" | "away"
         <select value={person} onChange={e => { setPerson(e.target.value); setProblem(""); }} className="h-11 rounded-xl border border-input bg-surface px-3 text-base sm:text-sm">
           {people.map(p => <option key={p.id} value={p.id}>{p.name}{p.me ? " (you)" : ""}</option>)}</select></label>}
       <div className="grid grid-cols-2 gap-2">
-        <label className="grid gap-1.5 text-sm font-medium">From<Input type="date" value={from} min={today} onChange={e => { setFrom(e.target.value); if (to < e.target.value) setTo(e.target.value); setProblem(""); }} className="h-11 text-base sm:text-sm" /></label>
-        <label className="grid gap-1.5 text-sm font-medium">To<Input type="date" value={to} min={from || today} onChange={e => { setTo(e.target.value); setProblem(""); }} className="h-11 text-base sm:text-sm" /></label>
+        <label className="grid gap-1.5 text-sm font-medium">From<DateField hint="Pick a date" value={from} min={today} onChange={e => { setFrom(e.target.value); if (to < e.target.value) setTo(e.target.value); setProblem(""); }} /></label>
+        <label className="grid gap-1.5 text-sm font-medium">To<DateField hint="Pick a date" value={to} min={from || today} onChange={e => { setTo(e.target.value); setProblem(""); }} /></label>
       </div>
       <label className="grid gap-1.5 text-sm font-medium">Reason <span className="text-xs font-normal text-slate-500">{kind === "closed" ? "Optional · shown in the moved calls' history" : "Optional · seen only by managers and that person"}</span>
         <Input value={reason} maxLength={60} onChange={e => setReason(e.target.value)} placeholder={kind === "closed" ? "Diwali" : "Sick leave"} className="h-11 text-base sm:text-sm" /></label>
