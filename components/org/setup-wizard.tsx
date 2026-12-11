@@ -5,7 +5,9 @@ import { Check, Copy, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { CategoryList, CenterFields, Problem, asCategoryItems, logoData, LogoPicker, type CenterValues } from "@/components/org/center-parts";
+import { CategoryList, CenterFields, Problem, asCategoryItems, centerValues, emptyCenter, logoData, LogoPicker, type CenterValues } from "@/components/org/center-parts";
+import { PhoneField } from "@/components/ui/phone-field";
+import { countryOf, joinPhone } from "@/lib/phone";
 import { errorText, field, orgSave, type Org } from "@/components/org/shared";
 import { cn } from "@/lib/utils";
 
@@ -22,12 +24,12 @@ type Draft = {
   center: CenterValues;
   logo: string | null;
   categories: ReturnType<typeof asCategoryItems>;
-  manager: { name: string; email: string; phone: string };
+  manager: { name: string; email: string; phone: string; phoneCountry?: string };
 };
 const empty = (): Draft => ({
   step: 0,
   institution: { name: "" },
-  center: { name: "", code: "", city: "", address: "", phone: "", gstNo: "" },
+  center: emptyCenter(),
   logo: null, categories: [], manager: { name: "", email: "", phone: "" },
 });
 const emailOk = (text: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text.trim());
@@ -58,15 +60,19 @@ export function SetupWizard({ org, institution, onClose }: { org: Org; instituti
   const setIn = <K extends "institution" | "center" | "manager">(part: K) => (name: keyof Draft[K]) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     patch({ [part]: { ...d[part], [name]: event.target.value } } as Partial<Draft>);
 
+  // The manager's phone starts on the center's country until another is picked.
+  const managerCountry = d.manager.phoneCountry ?? d.center.country;
   /** What stops a step from being finished, if anything. */
   const blocker = (k: number) => {
     if (k === 0 && !d.institution.name.trim()) return "Enter the institution's name.";
     if (k === 1 && !d.center.name.trim()) return "Enter the center's name.";
     if (k === 1 && !/^[A-Za-z0-9]{2,8}$/.test(d.center.code.trim())) return "Give the center a code of 2 to 8 letters or digits, like KOC.";
+    if (k === 1) { const values = centerValues(d.center); if (typeof values === "string") return values; }
     if (k === 2 && !d.categories.some(c => c.name.trim())) return "Add at least one category.";
     if (k === 2 && d.categories.some(c => !c.name.trim())) return "Give every category a name.";
     if (k === 3 && !d.manager.name.trim()) return "Enter the manager's name.";
     if (k === 3 && !emailOk(d.manager.email)) return "Enter the manager's e-mail. They sign in with it.";
+    if (k === 3 && d.manager.phone.trim() && !joinPhone(managerCountry, d.manager.phone)) return "Enter the manager's phone number in full, or leave it empty.";
     return "";
   };
   const next = () => { const why = blocker(kind); if (why) { setProblem(why); return; } patch({ step: at + 1 }); };
@@ -76,8 +82,9 @@ export function SetupWizard({ org, institution, onClose }: { org: Org; instituti
     for (let k = offset; k < 4; k++) { const why = blocker(k); if (why) { setD({ ...d, step: k - offset }); setProblem(why); return; } }
     setBusy(true);
     const common = {
-      center: { ...d.center, code: d.center.code.trim().toUpperCase() }, logo: d.logo,
-      categories: d.categories.map(c => c.name.trim()), manager: d.manager,
+      center: { ...(centerValues(d.center) as Exclude<ReturnType<typeof centerValues>, string>), code: d.center.code.trim().toUpperCase() }, logo: d.logo,
+      categories: d.categories.map(c => c.name.trim()),
+      manager: { name: d.manager.name, email: d.manager.email, phone: d.manager.phone.trim() ? joinPhone(managerCountry, d.manager.phone) ?? "" : "" },
     };
     try {
       const result = await orgSave(institution ? { action: "center_setup", institutionId: institution.id, ...common } : { action: "institution_setup", institution: d.institution, ...common });
@@ -124,7 +131,7 @@ export function SetupWizard({ org, institution, onClose }: { org: Org; instituti
               onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); next(); } }} enterKeyHint="next" placeholder="AREX Kids" className={field} /></label>
           </Step>}
           {kind === 1 && <Step title={institution ? "The new center" : "First center"} hint="A shop or branch. You'll give it a logo, categories and a manager next.">
-            <CenterFields v={d.center} set={setIn("center")} />
+            <CenterFields v={d.center} set={setIn("center")} patch={change => patch({ center: { ...d.center, ...change } })} />
           </Step>}
           {kind === 2 && <Step title={`${centerName}: logo and categories`} hint="Its own logo, and what staff pick from when they record a sale here.">
             <fieldset className="space-y-2"><legend className="mb-2 font-semibold">Logo <span className="text-sm font-normal text-slate-500">Optional</span></legend>
@@ -143,12 +150,14 @@ export function SetupWizard({ org, institution, onClose }: { org: Org; instituti
           {kind === 3 && <Step title={`${centerName}'s manager`} hint="They set the value tiers and add the sales staff. You'll get a temporary password for them at the end.">
             <label className="grid gap-1.5 text-sm font-medium">Name<Input autoFocus maxLength={80} value={d.manager.name} onChange={setIn("manager")("name")} placeholder="Asha Menon" className={field} /></label>
             <label className="grid gap-1.5 text-sm font-medium">E-mail <span className="text-xs font-normal text-slate-500">They sign in with it</span><Input type="email" autoComplete="off" maxLength={120} value={d.manager.email} onChange={setIn("manager")("email")} placeholder="asha@arex.in" className={field} /></label>
-            <label className="grid gap-1.5 text-sm font-medium">Phone <span className="text-xs font-normal text-slate-500">Optional</span><Input type="tel" inputMode="tel" maxLength={20} value={d.manager.phone} onChange={setIn("manager")("phone")} placeholder="98765 43210" className={field} /></label>
+            <div className="grid gap-1.5 text-sm font-medium"><span id="manager-phone">Phone <span className="text-xs font-normal text-slate-500">Optional</span></span>
+              <PhoneField aria-labelledby="manager-phone" maxLength={20} country={managerCountry} pinned={d.center.country} onCountry={phoneCountry => patch({ manager: { ...d.manager, phoneCountry } })}
+                value={d.manager.phone} onChange={phone => patch({ manager: { ...d.manager, phone } })} /></div>
           </Step>}
           {kind === 4 && <Step title="Check and create" hint="Nothing is saved until you press Create.">
             <dl className="divide-y rounded-2xl border">
               {!institution && <Summary label="Institution" value={d.institution.name} onChange={() => go(0)} />}
-              <Summary label="Center" value={[d.center.name, d.center.code.toUpperCase(), d.center.city, d.center.gstNo && `GST ${d.center.gstNo.toUpperCase()}`].filter(Boolean).join(" · ")} onChange={() => go(1 - offset)} />
+              <Summary label="Center" value={[d.center.name, d.center.code.toUpperCase(), d.center.city, countryOf(d.center.country).name, d.center.gstNo && `GST ${d.center.gstNo.toUpperCase()}`].filter(Boolean).join(" · ")} onChange={() => go(1 - offset)} />
               <Summary label="Logo" value={d.logo ? <img src={logoData(d.logo)} alt="Center logo" className="h-10 w-auto max-w-32 object-contain" /> : "None: the app's logo shows"} onChange={() => go(2 - offset)} />
               <Summary label="Categories" value={d.categories.map(c => c.name.trim()).join(", ")} onChange={() => go(2 - offset)} />
               <Summary label="Manager" value={`${d.manager.name} · ${d.manager.email}`} onChange={() => go(3 - offset)} />

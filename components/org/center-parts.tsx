@@ -5,8 +5,10 @@ import { toast } from "sonner";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CountrySelect, PhoneField } from "@/components/ui/phone-field";
 import { Sheet } from "@/components/ui/sheet";
 import { errorText, field, orgSave, shrinkLogo } from "@/components/org/shared";
+import { joinPhone, splitPhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
 /* Pieces shared by the setup wizard, the Institutions Setup list and a center's page. */
@@ -123,16 +125,20 @@ export function CategoriesSheet({ centerId, centerName, categories, onClose }: {
 }
 
 /** Changes a center's details, or closes it for now. Administrators only. */
-export function CenterSheet({ center, onClose }: { center: { id: string; name: string; code: string; city: string; address: string; phone: string; gstNo: string; active: boolean }; onClose: () => void }) {
-  const [v, setV] = useState({ name: center.name, code: center.code, city: center.city, address: center.address, phone: center.phone, gstNo: center.gstNo, active: center.active });
+export function CenterSheet({ center, onClose }: { center: { id: string; name: string; code: string; city: string; address: string; phone: string; gstNo: string; country: string; active: boolean }; onClose: () => void }) {
+  const [v, setV] = useState(() => { const p = splitPhone(center.phone, center.country); return { name: center.name, code: center.code, city: center.city, address: center.address, phone: p.local, phoneCountry: p.iso, gstNo: center.gstNo, country: center.country, active: center.active }; });
   const [busy, setBusy] = useState(false); const [problem, setProblem] = useState("");
-  const set = (key: keyof CenterValues) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => { setV({ ...v, [key]: event.target.value }); setProblem(""); };
+  const patch = (change: Partial<CenterValues>) => { setV({ ...v, ...change }); setProblem(""); };
+  const set = (key: keyof CenterValues) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => patch({ [key]: event.target.value });
   return <Sheet title="Center details" onClose={onClose}>
     <form className="space-y-4" onSubmit={async event => {
-      event.preventDefault(); setBusy(true);
-      try { await orgSave({ action: "center", id: center.id, ...v }); toast.success("Saved"); onClose(); } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }
+      event.preventDefault();
+      const values = centerValues(v);
+      if (typeof values === "string") { setProblem(values); return; }
+      setBusy(true);
+      try { await orgSave({ action: "center", id: center.id, ...values, active: v.active }); toast.success("Saved"); onClose(); } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }
     }}>
-      <CenterFields v={v} set={set} />
+      <CenterFields v={v} set={set} patch={patch} />
       <label className="flex min-h-11 items-center gap-3 text-sm font-medium"><input type="checkbox" className="size-5 accent-[var(--brand)]" checked={!v.active} onChange={event => setV({ ...v, active: !event.target.checked })} />Closed for now (hidden from staff; nothing is deleted)</label>
       <Problem text={problem} />
       <Button type="submit" disabled={busy} className="h-11 w-full rounded-xl text-[15px] font-semibold">{busy ? "Saving…" : "Save"}</Button>
@@ -140,18 +146,30 @@ export function CenterSheet({ center, onClose }: { center: { id: string; name: s
   </Sheet>;
 }
 
-export type CenterValues = { name: string; code: string; city: string; address: string; phone: string; gstNo: string };
-/** Name, code, city, phone, address and GST number of a center. Two columns from tablet width. */
-export function CenterFields({ v, set, autoFocus = true }: { v: CenterValues; set: (key: keyof CenterValues) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void; autoFocus?: boolean }) {
+/** `phone` is as typed, beside `phoneCountry`; `country` is the center's own, which phone boxes there start on. */
+export type CenterValues = { name: string; code: string; city: string; address: string; phone: string; phoneCountry: string; gstNo: string; country: string };
+export const emptyCenter = (): CenterValues => ({ name: "", code: "", city: "", address: "", phone: "", phoneCountry: "IN", gstNo: "", country: "IN" });
+/** What is sent to save a center, or what to fix first. */
+export function centerValues(v: CenterValues) {
+  const phone = v.phone.trim() ? joinPhone(v.phoneCountry, v.phone) : "";
+  if (phone === null) return "Enter the center's phone number in full, or leave it empty.";
+  return { name: v.name, code: v.code, city: v.city, address: v.address, phone, gstNo: v.gstNo, country: v.country };
+}
+/** Name, code, country, city, phone, address and GST number of a center. Two columns from tablet width. */
+export function CenterFields({ v, set, patch, autoFocus = true }: { v: CenterValues; set: (key: keyof CenterValues) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void; patch: (change: Partial<CenterValues>) => void; autoFocus?: boolean }) {
   return <>
     <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-3 sm:gap-4">
       <label className="grid gap-1.5 text-sm font-medium">Name<Input required autoFocus={autoFocus} maxLength={80} value={v.name} onChange={set("name")} placeholder="Kochi, MG Road" className={field} /></label>
       <label className="grid gap-1.5 text-sm font-medium">Code<Input required maxLength={8} pattern="[A-Za-z0-9]{2,8}" title="2 to 8 letters or digits" value={v.code} onChange={set("code")} placeholder="KOC" className={cn(field, "uppercase")} /></label>
     </div>
     <div className="grid gap-4 sm:grid-cols-2">
+      <label className="grid gap-1.5 text-sm font-medium">Country <span className="text-xs font-normal text-slate-500">Phone numbers here start with its code</span>
+        {/* The center's phone follows while it's still empty. */}
+        <CountrySelect value={v.country} onChange={country => patch({ country, ...(v.phone.trim() ? {} : { phoneCountry: country }) })} /></label>
       <label className="grid gap-1.5 text-sm font-medium">City<Input maxLength={60} value={v.city} onChange={set("city")} placeholder="Kochi" className={field} /></label>
-      <label className="grid gap-1.5 text-sm font-medium">Phone<Input type="tel" inputMode="tel" maxLength={20} value={v.phone} onChange={set("phone")} placeholder="98765 43210" className={field} /></label>
     </div>
+    <div className="grid gap-1.5 text-sm font-medium"><span id="center-phone">Phone <span className="text-xs font-normal text-slate-500">Optional</span></span>
+      <PhoneField aria-labelledby="center-phone" country={v.phoneCountry} pinned={v.country} onCountry={phoneCountry => patch({ phoneCountry })} value={v.phone} onChange={phone => patch({ phone })} maxLength={20} /></div>
     <label className="grid gap-1.5 text-sm font-medium">Address <span className="text-xs font-normal text-slate-500">Optional</span><textarea maxLength={300} rows={2} value={v.address} onChange={set("address")} className="rounded-md border border-input px-3 py-2 text-base sm:text-sm" /></label>
     <label className="grid gap-1.5 text-sm font-medium">GST number <span className="text-xs font-normal text-slate-500">Optional</span><Input maxLength={20} value={v.gstNo} onChange={set("gstNo")} placeholder="32ABCDE1234F1Z5" autoCapitalize="characters" className={cn(field, "uppercase")} /></label>
   </>;

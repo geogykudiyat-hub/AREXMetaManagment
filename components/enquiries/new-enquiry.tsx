@@ -2,6 +2,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PhoneField } from "@/components/ui/phone-field";
 import { Sheet } from "@/components/ui/sheet";
 import type { SessionUser } from "@/components/use-session";
 import { cleanPhone, enq, enquiryNo, sources } from "@/components/enquiries/shared";
@@ -37,12 +38,16 @@ export function NewEnquiry({ user, staff, onClose, onCreated, onOpen }: { user: 
   const institutionName = (id: string) => org?.institutions.find(i => i.id === id)?.name ?? "";
   const manyInstitutions = new Set(centers.map(c => c.institutionId)).size > 1;
   // The categories the chosen center's manager set up (Setup → the center → Categories).
+  // Phone numbers start on the chosen center's country (Setup → the center → Details) until another is picked.
+  const centerCountry = centers.find(c => c.id === chosenCenter)?.country ?? (centers.length ? centers[0].country : undefined) ?? "IN";
+  const [pickedCountry, setPickedCountry] = useState<string | null>(null);
+  const country = pickedCountry ?? centerCountry;
   const centerCategories = org && chosenCenter ? categoriesOf(org, chosenCenter).filter(c => c.active).map(c => c.name) : [];
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const number = cleanPhone(phone);
-    if (!number) { setProblem("Enter a 10-digit mobile number, or an international number starting with +."); return; }
+    const number = cleanPhone(phone, country);
+    if (!number) { setProblem(country === "IN" ? "Enter a 10-digit mobile number." : "Enter the full phone number, without the country code."); return; }
     if (centers.length > 1 && !chosenCenter) { setProblem("Choose the center this enquiry is for."); return; }
     setBusy(true); setProblem(""); setTaken(null);
     try {
@@ -65,9 +70,10 @@ export function NewEnquiry({ user, staff, onClose, onCreated, onOpen }: { user: 
 
   return <Sheet title="New enquiry" onClose={onClose}>
     <form onSubmit={event => void submit(event)} className="space-y-4">
-      <label className="grid gap-1.5 text-sm font-medium">Phone number
-        <Input type="tel" inputMode="tel" autoComplete="off" autoFocus required value={phone} onChange={event => { setPhone(event.target.value); setProblem(""); setTaken(null); }} placeholder="98765 43210" className={field} aria-invalid={Boolean(problem)} />
-      </label>
+      <div className="grid gap-1.5 text-sm font-medium"><span id="enquiry-phone">Phone number</span>
+        <PhoneField aria-labelledby="enquiry-phone" autoFocus required country={country} pinned={centerCountry} onCountry={iso => { setPickedCountry(iso); setProblem(""); setTaken(null); }}
+          value={phone} onChange={text => { setPhone(text); setProblem(""); setTaken(null); }} aria-invalid={Boolean(problem)} />
+      </div>
       {taken && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
         This number is already open as {enquiryNo(taken.no)}{taken.owner && taken.owner !== String(user.id) ? `, handled by ${staff.get(taken.owner) ?? "a colleague"}` : ""}.
         {(admin || taken.owner === String(user.id)) && <button type="button" className="ml-1 font-semibold underline" onClick={() => onOpen(taken.id)}>Open it</button>}

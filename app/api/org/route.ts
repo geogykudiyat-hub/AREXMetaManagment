@@ -2,13 +2,15 @@ import { z } from "zod";
 import { centerMeta, setMetaList, syncCenterNow } from "@/lib/meta-lists";
 import { centerDetail, orgOverview, orgUpdate } from "@/lib/org";
 import { apiError, userFor } from "@/lib/session";
+import { countryIsos, storedPhone } from "@/lib/phone";
 import { themeKeys } from "@/lib/themes";
 
 // Institution, centers, staff and value tiers. What each person may see and change is decided in lib/org.ts.
 const noStore = { headers: { "Cache-Control": "no-store" } };
 const text = (max: number) => z.string().trim().max(max);
 const name = (what: string, max = 80) => z.string().trim().min(1, `Enter the ${what}.`).max(max);
-const phone = text(20).regex(/^[+\d\s-]*$/, "Enter a phone number with digits only.");
+// Empty, or as lib/phone.ts joinPhone stores it: 10 digits in India, + and the country code elsewhere.
+const phone = text(16).refine(v => !v || storedPhone.test(v), "Enter the phone number with its country code.");
 const centerId = z.string().uuid();
 const userId = z.number().int().positive();
 const role = z.enum(["manager", "sales"]);
@@ -20,7 +22,7 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date.")
 // An institution is just its name; everything else is each center's.
 const institutionFields = { name: name("institution's name") };
 const centerFields = z.object({
-  name: name("center's name"), code: z.string().trim().regex(/^[A-Za-z0-9]{2,8}$/, "Use 2 to 8 letters or digits for the code."), city: text(60), address: text(300), phone,
+  name: name("center's name"), code: z.string().trim().regex(/^[A-Za-z0-9]{2,8}$/, "Use 2 to 8 letters or digits for the code."), city: text(60), address: text(300), phone, country: z.enum(countryIsos).default("IN"),
   gstNo: text(20).regex(/^[A-Za-z0-9]*$/, "Enter the GST number with letters and digits only.").transform(v => v.toUpperCase()),
 });
 // Base64 of a picture already shrunk in the browser; checked again on the server (size and real type).

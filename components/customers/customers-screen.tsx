@@ -1,4 +1,5 @@
 "use client";
+import { PhoneField } from "@/components/ui/phone-field";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { FileUp, Search, UserPlus, Users } from "lucide-react";
@@ -148,24 +149,25 @@ export function CategoryTiles({ categories, chosen, onChange }: { categories: Ar
 
 function AddCustomer({ center, categories, onClose, onSaved }: { center: Org["centers"][number]; categories: Org["categories"]; onClose: () => void; onSaved: () => void }) {
   const [v, setV] = useState({ name: "", phone: "", amount: "", date: todayIst() });
+  const [country, setCountry] = useState(center.country ?? "IN");
   const [chosen, setChosen] = useState<string[]>([]);
   const [busy, setBusy] = useState(false); const [problem, setProblem] = useState("");
   const set = (key: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => { setV({ ...v, [key]: e.target.value }); setProblem(""); };
   return <Sheet title={`Add customer · ${center.name}`} onClose={onClose} className="sm:max-w-lg">
     <form className="space-y-4" onSubmit={async event => {
       event.preventDefault();
-      const phone = cleanPhone(v.phone); const value = Number(v.amount.replace(/[,\s₹]/g, ""));
-      if (!phone) { setProblem("Enter a 10-digit mobile number, or an international number starting with +."); return; }
+      const phone = cleanPhone(v.phone, country); const value = Number(v.amount.replace(/[,\s₹]/g, ""));
+      if (!phone) { setProblem(country === "IN" ? "Enter a 10-digit mobile number." : "Enter the full phone number."); return; }
       if (!chosen.length) { setProblem("Choose what they bought."); return; }
       if (!Number.isInteger(value) || value <= 0) { setProblem("Enter the amount in whole rupees, like 2450."); return; }
       setBusy(true);
       try { await postCustomers({ action: "walk_in", centerId: center.id, name: v.name.trim(), phone, categories: chosen, value, date: v.date }); toast.success("Customer added"); onSaved(); }
       catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }
     }}>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="grid gap-1.5 text-sm font-medium">Phone<Input type="tel" inputMode="tel" required autoFocus value={v.phone} onChange={set("phone")} placeholder="98765 43210" className={field} /></label>
-        <label className="grid gap-1.5 text-sm font-medium">Name <span className="sr-only">optional</span><Input maxLength={80} value={v.name} onChange={set("name")} placeholder="Priya Nair" className={field} /></label>
-      </div>
+      <div className="grid gap-1.5 text-sm font-medium"><span id="customer-phone">Phone</span>
+        <PhoneField aria-labelledby="customer-phone" required autoFocus country={country} pinned={center.country} onCountry={iso => { setCountry(iso); setProblem(""); }}
+          value={v.phone} onChange={phone => { setV({ ...v, phone }); setProblem(""); }} /></div>
+      <label className="grid gap-1.5 text-sm font-medium">Name <span className="text-xs font-normal text-slate-500">Optional</span><Input maxLength={80} value={v.name} onChange={set("name")} placeholder="Priya Nair" className={field} /></label>
       <fieldset><legend className="mb-1.5 text-sm font-medium">What did they buy?</legend>
         {categories.length ? <CategoryTiles categories={categories} chosen={chosen} onChange={ids => { setChosen(ids); setProblem(""); }} /> : <p className="text-sm text-amber-800">No categories yet. An administrator adds them in Setup.</p>}</fieldset>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -213,7 +215,7 @@ function Upload({ center, categories, onClose, onDone }: { center: Org["centers"
               setProblem("");
               try {
                 if (chosen.size > 5 * 1024 * 1024) throw new Error("This file is larger than 5 MB. Split it into smaller files.");
-                const read = readUploadRows(await readSheet(chosen), categories);
+                const read = readUploadRows(await readSheet(chosen), categories, undefined, center.country);
                 if (read.missing.length) throw new Error(`The first row needs these column names: ${read.missing.join(", ")}.`);
                 if (!read.rows.length) throw new Error("There are no rows under the column names.");
                 if (read.rows.length > 5000) throw new Error("This file has more than 5,000 rows. Split it into smaller files.");

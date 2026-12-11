@@ -83,7 +83,8 @@ const headers = {
   categories: /^(categor(y|ies)|shopped\s*for|bought)$/i, value: /^(amount|value|spent|spend|total|price)(\s*\(.*\))?$/i, date: /^(date|bought\s*on|purchase\s*date)$/i,
 };
 /** Spreadsheet rows to customer rows, each checked the way the server will check it. */
-export function readUploadRows(sheet: string[][], categories: Array<{ name: string }>, today = todayIst()): { rows: UploadRow[]; missing: string[] } {
+/** Numbers without a + are read in the center's `country`. */
+export function readUploadRows(sheet: string[][], categories: Array<{ name: string }>, today = todayIst(), country = "IN"): { rows: UploadRow[]; missing: string[] } {
   const head = (sheet[0] ?? []).map(h => h.trim());
   const at = Object.fromEntries(Object.entries(headers).map(([key, pattern]) => [key, head.findIndex(h => pattern.test(h))])) as Record<keyof typeof headers, number>;
   const missing = (["phone", "categories", "value"] as const).filter(key => at[key] < 0).map(key => ({ phone: "phone", categories: "category", value: "amount" })[key]);
@@ -94,7 +95,7 @@ export function readUploadRows(sheet: string[][], categories: Array<{ name: stri
     const get = (key: keyof typeof headers) => at[key] >= 0 ? String(cells[at[key]] ?? "").trim() : "";
     if (!cells.some(c => String(c).trim())) return;
     const problems: string[] = [];
-    const phone = cleanPhone(get("phone"));
+    const phone = cleanPhone(get("phone"), country);
     if (!phone) problems.push("phone number isn't valid");
     const named = get("categories").split(/[,;|/]/).map(c => c.trim()).filter(Boolean);
     const matched = named.map(c => known.get(c.toLowerCase()));

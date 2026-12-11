@@ -25,6 +25,8 @@ export type Org = {
 };
 export type CenterSummary = {
   id: string; institutionId: string; name: string; code: string; role: "admin" | "manager" | "sales";
+  /** Two-letter code of the center's country: its phone boxes start on that dialling code. */
+  country?: string;
   /** The center's own logo (none: the app's logo). */
   logoHash: string | null;
   /** Its colour theme (lib/themes.ts). */
@@ -37,7 +39,7 @@ export type CenterSummary = {
   city?: string; active?: boolean; staff?: number; managers?: number; tiers?: number;
 };
 export type CenterDetail = {
-  center: { id: string; institutionId: string; name: string; code: string; city: string; address: string; phone: string; gstNo: string; active: boolean; logoHash: string | null; theme: ThemeKey; callDays: number[]; callWindows: CallWindow[] };
+  center: { id: string; institutionId: string; name: string; code: string; city: string; address: string; phone: string; gstNo: string; country: string; active: boolean; logoHash: string | null; theme: ThemeKey; callDays: number[]; callWindows: CallWindow[] };
   daysOff: DayOff[];
   categories: Array<{ id: string; name: string; active: boolean }>;
   tiers: Array<{ id: string; label: string; minValue: number }>;

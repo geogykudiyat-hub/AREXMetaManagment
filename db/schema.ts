@@ -124,6 +124,8 @@ export const centers = orgSchema.table("centers", {
   phone: text("phone").notNull().default(""),
   // Optional, as the center's own (8 Dec 2026: GST number is per center, not per institution).
   gstNo: text("gst_no").notNull().default(""),
+  // Two-letter ISO code (11 Dec 2026): phone boxes at the center start on its dialling code (lib/phone.ts).
+  country: text("country").notNull().default("IN"),
   active: boolean("active").notNull().default(true),
   createdAt: text("created_at").notNull(),
   // A small WebP or PNG (at most 64 KB, longest side 256 px), served with a long cache keyed by logo_hash. None: the app's logo.

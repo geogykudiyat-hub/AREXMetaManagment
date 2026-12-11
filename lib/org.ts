@@ -171,7 +171,7 @@ export async function orgOverview(user: SignedInUser) {
   let centerRows: Row[] = [];
   if (visible === null || visible.length) {
     const result = await db.execute(sql`
-      select c.id, c.institution_id "institutionId", c.name, c.code, c.city, c.active, c.logo_hash "logoHash", c.theme, to_jsonb(c.call_days) "callDays", c.call_windows "callWindows",
+      select c.id, c.institution_id "institutionId", c.name, c.code, c.country, c.city, c.active, c.logo_hash "logoHash", c.theme, to_jsonb(c.call_days) "callDays", c.call_windows "callWindows",
         (select s.store_id from meta_ads.center_accounts s where s.center_id = c.id) "metaStore",
         (select count(*)::int from org.staff_centers s join accounts.users u on u.id = s.user_id where s.center_id = c.id and u.active) staff,
         (select count(*)::int from org.staff_centers s join accounts.users u on u.id = s.user_id where s.center_id = c.id and u.active and s.role = 'manager') managers,
@@ -184,7 +184,7 @@ export async function orgOverview(user: SignedInUser) {
   // Sales staff see only each center's name and code; counts are for those who manage it.
   const shownCenters = centerRows.map(c => {
     const role = access.admin ? "admin" : access.centers.get(String(c.id));
-    if (role === "sales") return { id: c.id, institutionId: c.institutionId, name: c.name, code: c.code, logoHash: c.logoHash, theme: c.theme, callDays: c.callDays, callWindows: c.callWindows, role };
+    if (role === "sales") return { id: c.id, institutionId: c.institutionId, name: c.name, code: c.code, country: c.country, logoHash: c.logoHash, theme: c.theme, callDays: c.callDays, callWindows: c.callWindows, role };
     // Which ad account a center uses is for administrators.
     const shown: Row = { ...c, role };
     if (!access.admin) delete shown.metaStore;
@@ -215,7 +215,7 @@ export async function centerDetail(user: SignedInUser, centerId: string) {
   const access = await accessFor(user);
   await needManagedCenter(access, centerId);
   const db = getDb();
-  const [center] = await db.select({ id: centers.id, institutionId: centers.institutionId, name: centers.name, code: centers.code, city: centers.city, address: centers.address, phone: centers.phone, gstNo: centers.gstNo, active: centers.active, logoHash: centers.logoHash, theme: centers.theme, callDays: centers.callDays, callWindows: centers.callWindows })
+  const [center] = await db.select({ id: centers.id, institutionId: centers.institutionId, name: centers.name, code: centers.code, city: centers.city, address: centers.address, phone: centers.phone, gstNo: centers.gstNo, country: centers.country, active: centers.active, logoHash: centers.logoHash, theme: centers.theme, callDays: centers.callDays, callWindows: centers.callWindows })
     .from(centers).where(eq(centers.id, centerId)).limit(1);
   const categoryRows = await db.select({ id: categories.id, name: categories.name, active: categories.active }).from(categories)
     .where(eq(categories.centerId, centerId)).orderBy(categories.position, categories.name);
@@ -247,7 +247,7 @@ export async function staffNames(user: SignedInUser) {
 /* ---------------------------------------------------------------- changing */
 
 type Person = { name: string; email: string; phone: string };
-type CenterFields = { name: string; code: string; city: string; address: string; phone: string; gstNo: string };
+type CenterFields = { name: string; code: string; city: string; address: string; phone: string; gstNo: string; country: string };
 /** An institution is just its name (8 Dec 2026): contact details and GST number belong to each center. */
 type InstitutionFields = { name: string };
 type CategoryItem = { id?: string; name: string; active: boolean };
@@ -357,7 +357,7 @@ export async function orgUpdate(user: SignedInUser, change: OrgChange): Promise<
     case "center": {
       adminOnly();
       const institutionId = await institutionOf(change.id);
-      const values = { name: change.name, code: change.code.toUpperCase(), city: change.city, address: change.address, phone: change.phone, gstNo: change.gstNo.toUpperCase(), active: change.active };
+      const values = { name: change.name, code: change.code.toUpperCase(), city: change.city, address: change.address, phone: change.phone, gstNo: change.gstNo.toUpperCase(), country: change.country, active: change.active };
       try {
         const updated = await db.update(centers).set(values).where(and(eq(centers.id, change.id), eq(centers.institutionId, institutionId))).returning({ id: centers.id });
         if (!updated.length) throw new AppError("This center no longer exists.", 404);

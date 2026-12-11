@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { noteVersion } from "@/components/app-update";
 import type { Label } from "@/lib/enquiry-schedule";
+import { joinPhone, phoneText } from "@/lib/phone";
 export type { Label } from "@/lib/enquiry-schedule";
 export { falseTypes, labelStage, lostReasons } from "@/lib/enquiry-schedule";
 
@@ -51,15 +52,9 @@ export function useStaff(userId: number) {
 
 export const enquiryNo = (no: number) => `ENQ${String(no).padStart(4, "0")}`;
 
-/** 9876543210 or +447700900123, from whatever was typed or pasted. Null when it isn't a phone number. */
-export function cleanPhone(input: string) {
-  const plus = input.trim().startsWith("+"); const digits = input.replace(/\D/g, "");
-  if (!plus && digits.length === 10) return digits;
-  if ((plus || digits.length === 12) && digits.startsWith("91") && digits.length === 12) return digits.slice(2);
-  if (plus && /^[1-9]\d{6,14}$/.test(digits)) return `+${digits}`;
-  return null;
-}
-export const showPhone = (phone: string) => phone.startsWith("removed:") ? "Number removed" : /^\d{10}$/.test(phone) ? `${phone.slice(0, 5)} ${phone.slice(5)}` : phone;
+/** 9876543210 or +447700900123, from whatever was typed or pasted, read in `country` unless it starts with +. Null when it isn't a phone number. */
+export const cleanPhone = (input: string, country = "IN") => joinPhone(country, input);
+export const showPhone = (phone: string) => phone.startsWith("removed:") ? "Number removed" : phoneText(phone);
 export const telLink = (phone: string) => `tel:${/^\d{10}$/.test(phone) ? `+91${phone}` : phone}`;
 export const whatsAppLink = (phone: string) => `https://wa.me/${/^\d{10}$/.test(phone) ? `91${phone}` : phone.replace(/\D/g, "")}`;
 

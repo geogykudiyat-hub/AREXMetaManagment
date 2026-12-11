@@ -1,4 +1,6 @@
 "use client";
+import { PhoneField } from "@/components/ui/phone-field";
+import { countryOf, joinPhone, phoneText } from "@/lib/phone";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -170,7 +172,7 @@ export function CenterScreen({ id }: { id: string }) {
 /** Details tab: the center's logo and contact details. Administrators edit them and change the logo. */
 function CenterCard({ detail, logo, onEdit, onLogo }: { detail: CenterDetail; logo: string | null; onEdit: () => void; onLogo: () => void }) {
   const { center } = detail;
-  const rows: Array<[string, string]> = [["Name", center.name], ["Code", center.code], ["City", center.city], ["Phone", center.phone], ["Address", center.address], ["GST number", center.gstNo], ["Status", center.active ? "Open" : "Closed for now"]];
+  const rows: Array<[string, string]> = [["Name", center.name], ["Code", center.code], ["Country", countryOf(center.country).name], ["City", center.city], ["Phone", phoneText(center.phone)], ["Address", center.address], ["GST number", center.gstNo], ["Status", center.active ? "Open" : "Closed for now"]];
   return <section aria-labelledby="center-title" className="rounded-2xl border bg-surface p-4 sm:p-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <h3 id="center-title" className="text-lg font-bold">Center</h3>
@@ -327,21 +329,26 @@ function tierRanges(tiers: Array<{ label: string; min: number }>) {
 }
 
 function AddPerson({ detail, onClose, onAdded }: { detail: CenterDetail; onClose: () => void; onAdded: (name: string, password?: string) => void }) {
-  const [v, setV] = useState({ name: "", email: "", phone: "", role: (detail.canManageManagers && !detail.staff.some(s => s.role === "manager") ? "manager" : "sales") as "manager" | "sales" });
+  const [v, setV] = useState({ name: "", email: "", phone: "", phoneCountry: detail.center.country, role: (detail.canManageManagers && !detail.staff.some(s => s.role === "manager") ? "manager" : "sales") as "manager" | "sales" });
   const [busy, setBusy] = useState(false); const [problem, setProblem] = useState("");
-  const set = (key: "name" | "email" | "phone") => (event: React.ChangeEvent<HTMLInputElement>) => { setV({ ...v, [key]: event.target.value }); setProblem(""); };
+  const set = (key: "name" | "email") => (event: React.ChangeEvent<HTMLInputElement>) => { setV({ ...v, [key]: event.target.value }); setProblem(""); };
   return <Sheet title={`Add to ${detail.center.name}`} onClose={onClose}>
     <form className="space-y-4" onSubmit={async event => {
-      event.preventDefault(); setBusy(true);
+      event.preventDefault();
+      const phone = v.phone.trim() ? joinPhone(v.phoneCountry, v.phone) : "";
+      if (phone === null) { setProblem("Enter their phone number in full, or leave it empty."); return; }
+      setBusy(true);
       try {
-        const result = await orgSave({ action: "staff_add", centerId: detail.center.id, ...v });
+        const result = await orgSave({ action: "staff_add", centerId: detail.center.id, name: v.name, email: v.email, phone, role: v.role });
         toast.success(`${v.name.trim()} added`); onAdded(v.name.trim(), result.password);
       } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }
     }}>
       <label className="grid gap-1.5 text-sm font-medium">Name<Input required autoFocus maxLength={80} value={v.name} onChange={set("name")} placeholder="Ravi Kumar" className={field} /></label>
       <label className="grid gap-1.5 text-sm font-medium">E-mail <span className="text-xs font-normal text-slate-500">They sign in with it, and sign-in codes go there</span>
         <Input required type="email" autoComplete="off" maxLength={120} value={v.email} onChange={set("email")} placeholder="ravi@arex.in" className={field} /></label>
-      <label className="grid gap-1.5 text-sm font-medium">Phone <span className="text-xs font-normal text-slate-500">Optional</span><Input type="tel" inputMode="tel" maxLength={20} value={v.phone} onChange={set("phone")} placeholder="98765 43210" className={field} /></label>
+      <div className="grid gap-1.5 text-sm font-medium"><span id="staff-phone">Phone <span className="text-xs font-normal text-slate-500">Optional</span></span>
+        <PhoneField aria-labelledby="staff-phone" maxLength={20} country={v.phoneCountry} pinned={detail.center.country} onCountry={phoneCountry => setV({ ...v, phoneCountry })}
+          value={v.phone} onChange={phone => { setV({ ...v, phone }); setProblem(""); }} /></div>
       {detail.canManageManagers && <fieldset><legend className="mb-1.5 text-sm font-medium">Role</legend>
         <div className="grid grid-cols-2 gap-2">{(["manager", "sales"] as const).map(role => <button key={role} type="button" aria-pressed={v.role === role} onClick={() => setV({ ...v, role })}
           className={cn("h-11 rounded-xl border text-sm font-medium", v.role === role ? "border-brand bg-brand text-white" : "hover:bg-brand-softer")}>{roleNames[role]}</button>)}</div>
@@ -366,7 +373,7 @@ function PersonSheet({ person, detail, onClose, onDone }: { person: Person; deta
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
         <dt className="text-slate-500">Role</dt><dd>{roleNames[person.role]}</dd>
         <dt className="text-slate-500">E-mail</dt><dd className="break-all">{person.email}</dd>
-        {person.phone && <><dt className="text-slate-500">Phone</dt><dd>{person.phone}</dd></>}
+        {person.phone && <><dt className="text-slate-500">Phone</dt><dd>{phoneText(person.phone)}</dd></>}
         <dt className="text-slate-500">Last sign-in</dt><dd>{person.lastSignInAt ? new Date(person.lastSignInAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "Never"}</dd>
       </dl>
       {!person.active && <p className="rounded-xl bg-slate-100 p-3 text-sm text-slate-700">Deactivated: can&apos;t sign in.</p>}
