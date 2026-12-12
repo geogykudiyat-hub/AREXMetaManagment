@@ -12,6 +12,7 @@ import { StageBar } from "@/components/enquiries/stage-bar";
 import { openOutcome } from "@/components/enquiries/pending-call";
 import { plans, startTrack, triesLeft, type Calendar, type Track } from "@/lib/enquiry-schedule";
 import { calendarFor, categoriesOf, refreshOrgIfOld, useOrg } from "@/components/org/shared";
+import { AdvertPicker, advertInput, useAdverts } from "@/components/enquiries/advert-picker";
 import { CategoryPicker, splitProducts } from "@/components/enquiries/category-picker";
 import {
   callState, enq, enquiryNo, falseTypes, itemResults, labelStage, labels, labelStyle, lostReasons, showPhone, sources, stateStyle, statuses, when,
@@ -111,6 +112,7 @@ export function EnquiryDetail({ id, user, staff, refresh, onBack, onChanged, bac
 
     {open && <FollowUp e={e} />}
     <Wants key={e.version} e={e} busy={busy} save={save} options={centerCategories} />
+    {e.source === "AD" && e.center_id && <CameFrom key={`advert-${e.version}`} e={e} center={e.center_id} busy={busy} save={save} />}
     {open ? <CloseActions onPick={setClosing} /> : <Outcome e={e} busy={busy} save={save} calendar={calendarFor(org, e.center_id, e.owner_id)} />}
     <Privacy e={e} busy={busy} save={save} />
     {/* Administrators transfer any open enquiry; managers those at centers they manage (the server checks again). */}
@@ -219,6 +221,33 @@ function Wants({ e, busy, save, options }: { e: Enquiry; busy: boolean; save: Sa
       </ul>
     </div>}
   </form>;
+}
+
+/**
+ * Which campaign and ad it came from: changed here any time, also after the sale. The list is asked for only when
+ * Change is tapped.
+ */
+function CameFrom({ e, center, busy, save }: { e: Enquiry; center: string; busy: boolean; save: Save }) {
+  const [editing, setEditing] = useState(false);
+  const list = useAdverts(center, editing);
+  const start = { campaign: e.ad_campaign_id ?? "none", ad: e.ad_id ?? "" };
+  const [value, setValue] = useState(start);
+  const changed = value.campaign !== start.campaign || value.ad !== start.ad;
+  return <section className={card} aria-labelledby="came-from">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0 flex-1 basis-48"><h2 id="came-from" className="font-bold">Ad campaign</h2>
+        {!editing && <><p className="mt-1 text-sm break-words">{e.ad_campaign_id ? e.ad_campaign_name || "Campaign" : "Not recorded"}</p>{e.ad_id && <p className="text-xs break-words text-slate-500">Ad: {e.ad_name || "Ad"}</p>}</>}</div>
+      {!editing && <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={() => setEditing(true)}>{e.ad_campaign_id ? "Change" : "Choose"}</Button>}
+    </div>
+    {editing && <div className="mt-3 space-y-3">
+      {list && !list.length && !e.ad_campaign_id ? <p className="text-sm text-slate-600">No campaigns to choose from. This center&apos;s ad account may not be set up, or nothing has run in the last month.</p>
+        : <AdvertPicker list={list} value={value} onChange={setValue} saved={e.ad_campaign_id ? { campaign: [e.ad_campaign_id, e.ad_campaign_name || "Campaign"], ad: e.ad_id ? [e.ad_id, e.ad_name || "Ad"] : undefined } : undefined} />}
+      <div className="flex gap-2">
+        <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={() => { setValue(start); setEditing(false); }}>Cancel</Button>
+        <Button type="button" disabled={busy || !changed} className="h-11 flex-1 rounded-xl font-semibold" onClick={() => void save({}, [], { advert: advertInput(value) }, "Saved")}>{busy ? "Saving…" : "Save"}</Button>
+      </div>
+    </div>}
+  </section>;
 }
 
 function CloseActions({ onPick }: { onPick: (status: Status) => void }) {

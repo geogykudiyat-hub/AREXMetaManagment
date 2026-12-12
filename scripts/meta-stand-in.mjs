@@ -54,7 +54,7 @@ const insightCalls = []; // for GET /_insights
 // results a day, click rate, what it brings, sale value]. Deleted ads come back from /insights only when asked for with a filter on
 // ad.effective_status, and are never listed, like Meta.
 const adTree = [
-  { id: "9001", name: "Winter sale", status: "ACTIVE", objective: "OUTCOME_LEADS", sets: [
+  { id: "9001", name: "Winter sale", status: "ACTIVE", objective: "OUTCOME_SALES", sets: [
     { id: "9101", name: "Kochi 25-45", status: "ACTIVE", budget: "150000", ads: [["1201", "Frocks carousel", "ACTIVE", 750, 5.5, 0.02, "lead"], ["1202", "Shoes video", "ACTIVE", 580, 2.4, 0.012, "lead"]] },
     { id: "9102", name: "Thrissur 25-45", status: "ACTIVE", budget: "80000", ads: [["1204", "Festive collection reel with a long name", "ACTIVE", 660, 2.1, 0.01, "lead"], ["1205", "Old offer", "DELETED", 120, 0.2, 0.008, "lead"]] }] },
   { id: "9002", name: "Toys", status: "ACTIVE", objective: "OUTCOME_LEADS", budget: "140000", sets: [

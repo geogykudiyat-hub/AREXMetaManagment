@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
+import { advertChoices, advertColumns, advertFor } from "@/lib/ad-source";
 import { fitDueTime } from "@/lib/days-off";
 import { managerReaches, managersCenters, transferEnquiries, transferOptions } from "@/lib/enquiry-transfer";
 import { enquiryCenter, viewCenterIds, viewOwners } from "@/lib/org";
@@ -25,6 +26,8 @@ const staffCalls = new Set([
   "enq_told", "enq_create", "enq_save", "enq_settings", "enq_report", "enq_report_rows", "enq_asked", "enq_alert_clear",
   // Administrators and center managers (lib/enquiry-transfer.ts refuses everyone else).
   "enq_transfer_options", "enq_transfer",
+  // The campaigns to choose from for an Ad enquiry: names only (lib/ad-source.ts).
+  "enq_adverts",
 ]);
 /** Administrators only. */
 const adminCalls = new Set([
@@ -81,13 +84,14 @@ export async function callEnquiries<T = unknown>(user: SignedInUser, fn: string,
   // Transfers are worked out on the server, not by an enquiries function (lib/enquiry-transfer.ts).
   const ids = Array.isArray(input.ids) ? input.ids.filter((id): id is string => typeof id === "string") : [];
   if (fn === "enq_transfer_options") return transferOptions(user, ids) as Promise<T>;
+  if (fn === "enq_adverts") return advertChoices(user, input.center) as Promise<T>;
   if (fn === "enq_transfer") {
     const text = (value: unknown) => typeof value === "string" ? value : "";
     return transferEnquiries(user, { ids, centerId: text(input.centerId), ownerId: text(input.ownerId), note: text(input.note) }) as Promise<T>;
   }
   const p: Payload = { ...input, me, actor: me };
   // Never taken from the browser: only the server fills these in (an administrator's view, a manager's centers).
-  delete p.centers; delete p.owners; delete p.view;
+  delete p.centers; delete p.owners; delete p.view; delete p.advert;
   if (timed.has(fn)) Object.assign(p, timeWindows());
 
   if (!admin && ownerScoped.has(fn)) {
@@ -120,7 +124,13 @@ export async function callEnquiries<T = unknown>(user: SignedInUser, fn: string,
     if (!admin || typeof row.owner_id !== "string") row.owner_id = me;
     if (row.owner_id !== me) { row.assigned_by = me; }
     // Checked here too: the browser may hold days off a few minutes old.
-    const fit = await fitDueTime(row.center_id, row.owner_id, row.due_at, row.due_end, "create");
+    for (const column of advertColumns) delete row[column];
+    if (row.source === "AD" && input.advert) {
+      const advert = await advertFor(row.center_id as string, input.advert);
+      Object.assign(row, advert.set);
+      p.events = [...(Array.isArray(p.events) ? p.events : []), ["Campaign", advert.words]];
+    }
+    const fit = await fitDueTime(row.center_id as string, row.owner_id as string, row.due_at, row.due_end, "create");
     if (fit) { row.due_at = fit.due_at; row.due_end = fit.due_end; p.events = [...(Array.isArray(p.events) ? p.events : []), ["Call moved", fit.why]]; }
     p.row = row;
   }
@@ -131,7 +141,7 @@ export async function callEnquiries<T = unknown>(user: SignedInUser, fn: string,
     // Columns only the server's own steps write: a sale, its order, alerts and the numbering.
     // Who handles it and at which center change only by a transfer (lib/enquiry-transfer.ts), which checks both.
     for (const column of ["center_id", "owner_id", "assigned_at", "assigned_by"]) delete set[column];
-    for (const column of ["id", "no", "request_key", "version", "order_id", "order_no", "won_at", "sold_by", "alerted", "prior", "created_at", "created_by", "updated_at"]) delete set[column];
+    for (const column of ["id", "no", "request_key", "version", "order_id", "order_no", "won_at", "sold_by", "alerted", "prior", "created_at", "created_by", "updated_at", ...advertColumns]) delete set[column];
     // Until the shop's orders are connected, a sale is marked by hand: the server records when and by whom.
     if (set.status === "WON") {
       const value = Number(set.won_value);
@@ -142,6 +152,14 @@ export async function callEnquiries<T = unknown>(user: SignedInUser, fn: string,
       // A member changes only their own enquiries; a manager also those at the centers they manage.
       const own = await run<unknown>("enq_get", { id: input.id, owner: me, bare: true });
       if (!own && !await managerReaches(user, input.id)) throw new AppError("This enquiry isn't yours, or it no longer exists.", 404);
+    }
+    // Which campaign it came from, checked against the center's own ad account.
+    if (input.advert) {
+      const [at] = await getDb().execute(sql`select center_id, source from enquiries.enquiries where id = ${input.id}`) as unknown as Array<{ center_id: string; source: string }>;
+      if (at?.source !== "AD") throw new AppError("Only an enquiry from an ad has a campaign.", 400);
+      const advert = await advertFor(at.center_id, input.advert);
+      Object.assign(set, advert.set);
+      p.events = [...(Array.isArray(p.events) ? p.events : []), ["Campaign", advert.words]];
     }
     // A call time is checked against the center's hours and days off here too: the browser's may be minutes old.
     if (typeof set.due_at === "string") {

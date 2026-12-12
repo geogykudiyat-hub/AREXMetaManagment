@@ -27,7 +27,7 @@ export type Store = {
   audience_made: boolean; lookalike: boolean; audience_synced_at: string | null; audience_attempted_at: string | null; audience_failed: boolean;
   audience_count: number; audience_added: number; audience_removed: number; audience_note: string | null; lookalike_tried_at: string | null;
   lookalike_note: string | null; sender_ran_at: string | null;
-  tax_percent: number; tax_included: boolean; tax_from_invoice: boolean; invoice_tax_percent: number | null; invoice_date: string | null;
+  tax_percent: number; tax_included: boolean; tax_from_invoice: boolean; invoice_tax_percent: number | null; invoice_date: string | null; margin_percent: number | null;
 };
 
 export const money = (minor: number | string, currency = "INR") =>

@@ -11,6 +11,14 @@ export type AdRow = { id: string; name: string; status: string; now: Figures; be
 export type SetRow = { id: string; name: string; status: string; budget: boolean; ads: AdRow[] };
 export type CampaignRow = { id: string; name: string; status: string; objective: string | null; goal: Goal | null; budget: boolean; sets: SetRow[] };
 
+/** Our own enquiries and sales: [campaign, ad or null, enquiries, still open, sold, sales value]. */
+export type OurRow = [campaign: string, ad: string | null, enquiries: number, open: number, sold: number, value: number];
+export type Ours = { n: number; open: number; sold: number; value: number };
+/** What judge needs to work out the real ROAS. unsure: ad enquiries with no campaign chosen. net: spend without tax. */
+export type OurData = { rows: OurRow[]; unsure: number; noRoas: "shared" | "currency" | null; breakEven: number | null; net: (spend: number) => number };
+/** Where a ROAS stands. unused: not a Sales or Engagement campaign. unknown: no ROAS to show. partial: too many enquiries without a campaign. */
+export type Verdict = "unused" | "unknown" | "early" | "partial" | "making" | "losing" | "measured";
+
 export type AdviceKind = "stop" | "refresh" | "cut" | "replies" | "raise" | "copy" | "keep" | "wait";
 export type Advice = { kind: AdviceKind; why: string };
 export type Level = "campaign" | "adset" | "ad";
@@ -20,8 +28,10 @@ export type Node = {
   /** Cost per result compared with the period before: 0.2 is 20% dearer. */
   change: number | null;
   advice: Advice | null; best: boolean; children: Node[];
+  /** Our enquiries and sales, the ROAS from them (real), the share of ad enquiries it knows, and where it stands. */
+  ours: Ours; real: number | null; known: number; verdict: Verdict;
 };
-export type Best = { goal: Goal; campaign: Node | null; adInside: Node | null; ad: { node: Node; campaign: string } | null; compared: number };
+export type Best = { goal: Goal | "roas"; campaign: Node | null; adInside: Node | null; ad: { node: Node; campaign: string } | null; compared: number };
 export type Change = { node: Node; path: string; advice: Advice };
 
 /** Fewer results than this is luck, not performance. */
@@ -52,12 +62,57 @@ const stateWord = (status: string) => ({
   PENDING_REVIEW: "In review", DISAPPROVED: "Rejected by Meta", PENDING_BILLING_INFO: "Waiting for billing",
 } as Record<string, string>)[status] ?? "Ended";
 
+/** Only Sales and Engagement campaigns get a ROAS (the user's rule, 12 Dec 2026), by their type in Meta, not by what they brought. */
+export const countsForRoas = (objective: string | null) => /SALES|CONVERSIONS|ENGAGEMENT|MESSAGES/.test(objective ?? "");
+/** With fewer than 8 in 10 ad enquiries carrying a campaign, a ROAS is "at least", not the whole. */
+export const enoughKnown = 0.8;
+const none: Ours = { n: 0, open: 0, sold: 0, value: 0 };
+const addOurs = (list: Ours[]) => list.reduce((t, o) => ({ n: t.n + o.n, open: t.open + o.open, sold: t.sold + o.sold, value: t.value + o.value }), none);
+
+function verdictOf(counts: boolean, data: OurData | null, real: number | null, sold: number, known: number): Verdict {
+  if (!counts) return "unused";
+  if (!data || data.noRoas || real === null) return "unknown";
+  if (sold < enough) return "early";
+  // Missing enquiries can only raise it, so one already above break-even is making money either way.
+  if (data.breakEven !== null && real >= data.breakEven) return "making";
+  if (known < enoughKnown) return "partial";
+  return data.breakEven === null ? "measured" : "losing";
+}
+const solid = (n: Node) => n.verdict === "making" || n.verdict === "losing" || n.verdict === "measured";
+
+type RealBase = { roas: number; perEnquiry: number | null; breakEven: number | null };
+/** Advice from our own sales, for anything with enough of them. */
+function adviseReal(n: Node, base: RealBase, net: number, money: (n: number) => string): Advice {
+  const { sold, n: enquiries, open } = n.ours, score = base.roas > 0 ? n.real! / base.roas : 1, each = enquiries ? net / enquiries : null;
+  const told = `${n.real!.toFixed(1)} back for each 1 spent, over ${sold} sales`;
+  const against = base.breakEven !== null ? `${told}. It needs ${base.breakEven.toFixed(1)} to break even` : `${told}. The average is ${base.roas.toFixed(1)}`;
+  const low = n.verdict === "losing" || (base.breakEven === null && score <= 1 / 1.5);
+  if (low) {
+    if (open > enquiries * 0.4) return { kind: "wait", why: `${against}, but ${open} of ${enquiries} enquiries are still open, so it can rise.` };
+    if (each !== null && base.perEnquiry !== null && each <= base.perEnquiry * 0.75) return { kind: "replies", why: `Brings enquiries, not buyers: ${money(each)} an enquiry is cheap, but only ${sold} of ${enquiries} bought. Check who it reaches and how they are followed up.` };
+    return { kind: "cut", why: against + (n.level === "ad" ? ". Pause it or replace it." : n.budget ? ". Lower its budget." : ". Its budget is set elsewhere, so fix or pause it.") };
+  }
+  if (score >= 1 / 0.75) {
+    if (n.level === "ad") return { kind: "copy", why: `${against}. Make more like it.` };
+    if (n.budget) return { kind: "raise", why: `${against}. Raise its budget by about 20%.` };
+  }
+  return { kind: "keep", why: `${against}.` };
+}
+
+/** Few sales yet, but those there are don't reach break-even: cheap clicks, chats or leads are no reason to spend more. */
+function cautious(n: Node, advice: Advice, base: RealBase): Advice {
+  if ((advice.kind !== "raise" && advice.kind !== "copy") || n.real === null || base.breakEven === null || !n.ours.n || n.real >= base.breakEven) return advice;
+  return { kind: "wait", why: `Meta's results are cheap, but ROAS is ${n.real.toFixed(1)} so far and it needs ${base.breakEven.toFixed(1)} to break even. Wait for more sales before spending more.` };
+}
+
 type Base = { spend: number; results: number; value: number; chatSpend: number; chats: number; leads: number };
 const each = (spend: number, n: number) => n > 0 ? spend / n : null;
 
-function node(level: Level, row: { id: string; name: string; status: string }, goal: Goal, budget: boolean, active: boolean, now: Figures, before: Figures | null, children: Node[]): Node {
+function node(level: Level, row: { id: string; name: string; status: string }, goal: Goal, budget: boolean, active: boolean, now: Figures, before: Figures | null, children: Node[], own: { ours: Ours; counts: boolean; known: number; data: OurData | null }): Node {
   const results = now[at[goal]], cost = each(now[0], results), was = before ? each(before[0], before[at[goal]]) : null;
+  const net = own.data ? own.data.net(now[0]) : now[0], real = own.counts && own.data && !own.data.noRoas && net > 0 ? own.ours.value / net : null;
   return {
+    ours: own.ours, real, known: own.known, verdict: verdictOf(own.counts, own.data, real, own.ours.sold, own.known),
     id: row.id, level, name: row.name, active, state: active || row.status !== "ACTIVE" ? stateWord(row.status) : "Nothing running", goal, budget, now, before, results, cost,
     roas: goal === "purchases" && now[6] > 0 && now[0] > 0 ? now[6] / now[0] : null,
     change: cost !== null && was ? cost / was - 1 : null, advice: null, best: false, children,
@@ -104,15 +159,21 @@ export function advise(n: Node, base: Base, money: (n: number) => string): Advic
 }
 
 /** The whole tree with advice, the best ones, and what to change. `onlyActive` narrows the campaigns, never the averages. */
-export function judge(rows: CampaignRow[], onlyActive: boolean, money: (n: number) => string) {
+export function judge(rows: CampaignRow[], onlyActive: boolean, money: (n: number) => string, data: OurData | null = null) {
+  // Ad enquiries whose campaign was chosen, as a share of all of them: "Not sure" could belong to any campaign.
+  const chosen = (data?.rows ?? []).reduce((t, r) => t + r[2], 0), known = chosen + (data?.unsure ?? 0) ? chosen / (chosen + (data?.unsure ?? 0)) : 1;
   const campaigns = rows.map(c => {
+    const mine = (data?.rows ?? []).filter(r => r[0] === c.id), ofAd = (id: string) => addOurs(mine.filter(r => r[1] === id).map(r => ({ n: r[2], open: r[3], sold: r[4], value: r[5] })));
+    const whole = addOurs(mine.map(r => ({ n: r[2], open: r[3], sold: r[4], value: r[5] }))), counts = countsForRoas(c.objective);
+    // Ad sets and ads know only the enquiries whose ad was chosen too.
+    const withAd = mine.filter(r => r[1]).reduce((t, r) => t + r[2], 0), own = { counts, data, known }, inside = { counts, data, known: whole.n ? known * withAd / whole.n : known };
     const all = c.sets.flatMap(s => s.ads), total = addUp(all.map(a => a.now)), goal = c.goal ?? goalOf(c.objective, total);
     const before = (ads: AdRow[]) => ads.some(a => a.before) ? addUp(ads.map(a => a.before)) : null;
     const sets = c.sets.map(s => {
-      const ads = s.ads.map(a => node("ad", a, goal, false, a.status === "ACTIVE" && s.status === "ACTIVE" && c.status === "ACTIVE", a.now, a.before, []));
-      return node("adset", s, goal, s.budget, ads.some(a => a.active), addUp(ads.map(a => a.now)), before(s.ads), bySpend(ads));
+      const ads = s.ads.map(a => node("ad", a, goal, false, a.status === "ACTIVE" && s.status === "ACTIVE" && c.status === "ACTIVE", a.now, a.before, [], { ...inside, ours: ofAd(a.id) }));
+      return node("adset", s, goal, s.budget, ads.some(a => a.active), addUp(ads.map(a => a.now)), before(s.ads), bySpend(ads), { ...inside, ours: addOurs(ads.map(a => a.ours)) });
     });
-    return node("campaign", c, goal, c.budget, sets.some(s => s.active), total, before(all), bySpend(sets));
+    return node("campaign", c, goal, c.budget, sets.some(s => s.active), total, before(all), bySpend(sets), { ...own, ours: whole });
   });
 
   const bases = new Map<Goal, Base>();
@@ -122,7 +183,11 @@ export function judge(rows: CampaignRow[], onlyActive: boolean, money: (n: numbe
     if (c.now[3]) { b.chatSpend += c.now[0]; b.chats += c.now[3]; b.leads += c.now[4]; }
     bases.set(c.goal, b);
   }
-  const walk = (list: Node[], base: Base) => { for (const n of list) { if (n.active) n.advice = advise(n, base, money); walk(n.children, base); } };
+  // The average of the campaigns a ROAS is worked out for: their sales together over their spend together.
+  const net = data?.net ?? (n => n), measured = campaigns.filter(c => c.real !== null), spent = measured.reduce((t, c) => t + net(c.now[0]), 0), own = addOurs(measured.map(c => c.ours));
+  const realBase: RealBase = { roas: spent > 0 ? own.value / spent : 0, perEnquiry: own.n ? spent / own.n : null, breakEven: data?.breakEven ?? null };
+  // Our own sales decide once there are enough of them; until then, Meta's results do.
+  const walk = (list: Node[], base: Base) => { for (const n of list) { if (n.active) n.advice = solid(n) ? adviseReal(n, realBase, net(n.now[0]), money) : cautious(n, advise(n, base, money), realBase); walk(n.children, base); } };
   for (const c of campaigns) walk([c], bases.get(c.goal)!);
 
   const shown = bySpend(onlyActive ? campaigns.filter(c => c.active) : campaigns);
@@ -133,9 +198,18 @@ export function judge(rows: CampaignRow[], onlyActive: boolean, money: (n: numbe
     if (spent.length < 2) return null; // nothing to be better than
     return spent.filter(n => n.results >= enough).sort((a, b) => (against(b, base) ?? 0) - (against(a, base) ?? 0))[0] ?? null;
   };
-  const goals = [...new Set(shown.filter(c => c.now[0] > 0).map(c => c.goal))];
-  const best: Best[] = goals.map(goal => {
-    const base = bases.get(goal)!, list = shown.filter(c => c.goal === goal && c.now[0] > 0);
+  // Campaigns with a real ROAS are compared on it, whatever their type. One that loses money is never the best.
+  const byRoas = (list: Node[]) => list.filter(n => solid(n) && n.verdict !== "losing" && (!onlyActive || n.active)).sort((a, b) => b.real! - a.real!)[0] ?? null;
+  const real = shown.filter(c => solid(c) && (!onlyActive || c.active)), useRoas = real.length >= 2;
+  const groups = [...new Set(shown.filter(c => c.now[0] > 0 && !(useRoas && real.includes(c))).map(c => c.goal))];
+  const best: Best[] = (useRoas ? ["roas" as const, ...groups] : groups).map(goal => {
+    if (goal === "roas") {
+      const campaign = byRoas(real), ads = campaign ? adsOf(campaign).filter(a => a.now[0] > 0) : [];
+      const adInside = byRoas(ads) ?? (campaign ? top(ads, bases.get(campaign.goal)!) : null), ad = byRoas(real.flatMap(adsOf));
+      for (const n of [campaign, adInside]) if (n) n.best = true;
+      return { goal, campaign, adInside, ad: ad ? { node: ad, campaign: real.find(c => adsOf(c).includes(ad))!.name } : null, compared: real.length };
+    }
+    const base = bases.get(goal)!, list = shown.filter(c => c.goal === goal && c.now[0] > 0 && !(useRoas && real.includes(c)));
     for (const c of list) { const a = top(adsOf(c), base); if (a) a.best = true; }
     const campaign = top(list, base);
     if (campaign) campaign.best = true;
@@ -159,7 +233,8 @@ export function judge(rows: CampaignRow[], onlyActive: boolean, money: (n: numbe
 
   // Budget can move between two places that each hold one and are judged on the same result.
   const raise = changes.find(c => c.advice.kind === "raise");
-  const from = raise && changes.find(c => (c.advice.kind === "cut" || c.advice.kind === "stop") && c.node.budget && c.node.goal === raise.node.goal && c.node.id !== raise.node.id);
-  return { campaigns: shown, total: addUp(shown.map(c => c.now)), best, changes, move: raise && from ? { from: from.node.name, to: raise.node.name } : null, activeCount: campaigns.filter(c => c.active).length, allCount: campaigns.length };
+  const from = raise && changes.find(c => (c.advice.kind === "cut" || c.advice.kind === "stop") && c.node.budget && (c.node.goal === raise.node.goal || (solid(c.node) && solid(raise.node))) && c.node.id !== raise.node.id);
+  const roasShown = shown.filter(c => c.real !== null), roasSpend = roasShown.reduce((t, c) => t + net(c.now[0]), 0), sales = addOurs(shown.map(c => c.ours));
+  return { sales, known, chosen, roas: roasSpend > 0 ? addOurs(roasShown.map(c => c.ours)).value / roasSpend : null, campaigns: shown, total: addUp(shown.map(c => c.now)), best, changes, move: raise && from ? { from: from.node.name, to: raise.node.name } : null, activeCount: campaigns.filter(c => c.active).length, allCount: campaigns.length };
 }
 const bySpend = (list: Node[]) => [...list].sort((a, b) => b.now[0] - a.now[0]);

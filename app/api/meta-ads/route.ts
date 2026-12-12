@@ -47,7 +47,7 @@ const change = z.discriminatedUnion("action", [
   z.object({ action: z.literal("send_again"), centerId, id: z.string().uuid() }),
   z.object({ action: z.literal("audience_create"), centerId, label, categoryId: z.string().min(1).max(60).nullable(), days: z.number().int(), name: z.string().max(80), on: z.boolean(), lookalike: z.boolean() }),
   z.object({ action: z.literal("advert_goal"), centerId, campaignId: z.string().regex(/^\d{1,30}$/), goal: z.enum(["purchases", "leads", "chats", "clicks"]).nullable() }),
-  z.object({ action: z.literal("advert_tax"), centerId, percent: z.number().min(0).max(50), included: z.boolean(), fromInvoice: z.boolean() }),
+  z.object({ action: z.literal("advert_tax"), centerId, percent: z.number().min(0).max(50), included: z.boolean(), fromInvoice: z.boolean(), margin: z.number().min(1).max(100).nullable() }),
   z.object({ action: z.literal("audience_switch"), id: z.string().min(1).max(60), on: z.boolean(), lookalike: z.boolean().optional() }),
   z.object({ action: z.literal("audience_delete"), id: z.string().min(1).max(60) }),
   z.object({ action: z.literal("audiences_update"), centerId }),

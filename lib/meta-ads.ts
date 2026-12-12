@@ -148,7 +148,7 @@ export const metaCenters = (user: SignedInUser) => guard(async () => {
 const storeColumns = sql`s.store_id, s.name, s.send_enabled, s.enabled_at, s.ad_account_id, s.offline_dataset_id, s.offline_key_cipher is not null key_saved,
   s.offline_key_saved_at, s.audience_enabled, s.audience_name, s.audience_who, s.audience_id is not null audience_made, s.lookalike_id is not null lookalike,
   s.audience_synced_at, s.audience_attempted_at, s.audience_failed, s.audience_count, s.audience_added, s.audience_removed, s.audience_note,
-  s.lookalike_tried_at, s.lookalike_note, s.sender_ran_at, s.tax_percent::float8 tax_percent, s.tax_included, s.tax_from_invoice, s.invoice_tax_percent::float8 invoice_tax_percent, s.invoice_date::text invoice_date`;
+  s.lookalike_tried_at, s.lookalike_note, s.sender_ran_at, s.tax_percent::float8 tax_percent, s.tax_included, s.tax_from_invoice, s.invoice_tax_percent::float8 invoice_tax_percent, s.invoice_date::text invoice_date, s.margin_percent::float8 margin_percent`;
 
 /** Flow: one center's last 24 hours, the sender, its ad account, and what needs a look. */
 export const metaFlow = (user: SignedInUser, centerId: string) => guard(async () => {

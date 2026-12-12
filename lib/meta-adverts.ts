@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { audit, decryptMetaKey, graph, guard, needAdmin, needCenter, rows, run, scopeFor, storeOf, words } from "@/lib/meta-ads";
-import type { CampaignRow, Figures, Goal } from "@/lib/meta-advice";
+import type { CampaignRow, Figures, Goal, OurRow } from "@/lib/meta-advice";
 import { advertFigures, dayPlus, daySpans, periodDays, type InsightRow, type Period } from "@/lib/meta-rules";
 import { AppError, type SignedInUser } from "@/lib/session";
 
@@ -18,7 +18,7 @@ import { AppError, type SignedInUser } from "@/lib/session";
 const settleDays = 28, spanDays = 30, workMs = 20_000;
 type Store = {
   id: string; account: string | null; cipher: string | null; name: string; currency: string | null; timezone: string | null; items_age: number | null; account_age: number | null; failed_age: number | null; problem: string | null;
-  tax_percent: string; tax_included: boolean; tax_from_invoice: boolean; invoice_tax_percent: string | null; invoice_date: string | null;
+  tax_percent: string; tax_included: boolean; tax_from_invoice: boolean; invoice_tax_percent: string | null; invoice_date: string | null; margin_percent: string | null;
 };
 type Page<T> = { data?: T[]; paging?: { cursors?: { after?: string }; next?: string } };
 
@@ -133,6 +133,28 @@ async function readDays(storeId: string, account: string, token: string, since: 
   for (let day = since; day <= until; day = dayPlus(day, 1)) done.add(day);
 }
 
+/**
+ * Keeps the campaign names staff choose from (lib/ad-source.ts) current even when nobody opens By Advert: the daily job
+ * for every linked ad account, and after a list was asked for when its names are over 20 hours old. Never waited for.
+ */
+export async function refreshAdvertNames(centerId?: string) {
+  const stale = await rows<{ id: string; account: string; cipher: string }>(sql`
+    select s.store_id id, s.ad_account_id account, s.offline_key_cipher cipher from meta_ads.meta_ad_stores s
+    where s.ad_account_id is not null and s.offline_key_cipher is not null and (s.items_read_at is null or s.items_read_at < now() - interval '20 hours')
+      and (s.adverts_failed_at is null or s.adverts_failed_at < now() - interval '15 minutes')
+      and exists (select 1 from meta_ads.center_accounts a join org.centers c on c.id = a.center_id where a.store_id = s.store_id and c.active and c.deleted_at is null ${centerId ? sql`and c.id = ${centerId}` : sql``})`);
+  const result = { read: 0, failed: 0 }, deadline = Date.now() + workMs;
+  for (const s of stale) {
+    if (Date.now() > deadline) break;
+    try { await readItems(s.id, s.account, decryptMetaKey(s.cipher)); result.read++; }
+    catch (e) {
+      result.failed++;
+      await run(sql`update meta_ads.meta_ad_stores set adverts_failed_at = now(), adverts_problem = ${e instanceof AppError ? e.message : "Meta's campaigns couldn't be read."} where store_id = ${s.id} and ad_account_id = ${s.account}`);
+    }
+  }
+  return result;
+}
+
 /** Days in the stretch that were never read or may have changed, newest first. */
 const daysToRead = async (storeId: string, since: string, until: string, today: string, refresh: boolean) => (await rows<{ day: string; never: boolean }>(sql`
   select d::date::text "day", r.read_at is null "never" from generate_series(${since}::date, ${until}::date, interval '1 day') d
@@ -152,7 +174,7 @@ export const metaAdverts = (user: SignedInUser, centerId: string, ask: AdvertAsk
   needCenter(scope, centerId);
   const storeId = await storeOf(centerId);
   const [store] = storeId ? await rows<Store>(sql`
-    select store_id id, ad_account_id account, offline_key_cipher cipher, name, currency, timezone, tax_percent, tax_included, tax_from_invoice, invoice_tax_percent, invoice_date::text invoice_date,
+    select store_id id, ad_account_id account, offline_key_cipher cipher, name, currency, timezone, tax_percent, tax_included, tax_from_invoice, invoice_tax_percent, invoice_date::text invoice_date, margin_percent,
       extract(epoch from now() - items_read_at)::float8 items_age, extract(epoch from now() - account_read_at)::float8 account_age,
       extract(epoch from now() - adverts_failed_at)::float8 failed_age, adverts_problem problem
     from meta_ads.meta_ad_stores where store_id = ${storeId}`) : [];
@@ -189,7 +211,11 @@ export const metaAdverts = (user: SignedInUser, centerId: string, ask: AdvertAsk
   const past = compare ? sql`d.day between ${compare.since}::date and ${compare.until}::date` : sql`false`;
   const columns = ["spend", "impressions", "clicks", "chats", "leads", "purchases", "value"];
   const sums = (when: typeof now) => sql`jsonb_build_array(${sql.join(columns.map(c => sql`coalesce(sum(d.${sql.raw(c)}) filter (where ${when}), 0)`), sql`, `)})`;
-  const [figures, items, [read], others] = await Promise.all([
+  // Our own enquiries and sales (docs/plan-real-roas.md), by the day the enquiry was added, in the ad account's days. A
+  // manager's answer holds only the centers they manage.
+  const mine = scope.admin ? sql`true` : sql`e.center_id in ${scope.centers}`;
+  const added = sql`e.source = 'AD' and e.created_at >= (${since}::date)::timestamp at time zone ${zone} and e.created_at < (${until}::date + 1)::timestamp at time zone ${zone}`;
+  const [figures, items, [read], others, ours, [unsure]] = await Promise.all([
     rows<{ ad_id: string; adset_id: string; campaign_id: string; now: Figures; before: Figures }>(sql`
       select d.ad_id, min(d.adset_id) adset_id, min(d.campaign_id) campaign_id, ${sums(now)} "now", ${sums(past)} "before"
       from meta_ads.ad_days d where d.store_id = ${storeId} and (${now} or ${past}) group by d.ad_id`),
@@ -201,7 +227,10 @@ export const metaAdverts = (user: SignedInUser, centerId: string, ask: AdvertAsk
     rows<{ at: string | null }>(sql`select min(read_at) at from meta_ads.ad_days_read where store_id = ${storeId} and day between ${since}::date and ${until}::date and day >= ${today}::date - 1`),
     // Which other centers share the ad account: names for administrators, only how many for managers (they may belong
     // to another institution).
-    rows<{ name: string }>(sql`select c.name from meta_ads.center_accounts a join org.centers c on c.id = a.center_id where a.store_id = ${storeId} and a.center_id <> ${centerId} and c.deleted_at is null order by c.name`),
+    rows<{ id: string; name: string }>(sql`select c.id, c.name from meta_ads.center_accounts a join org.centers c on c.id = a.center_id where a.store_id = ${storeId} and a.center_id <> ${centerId} and c.deleted_at is null order by c.name`),
+    rows<{ r: OurRow }>(sql`select jsonb_build_array(e.ad_campaign_id, e.ad_id, count(*), count(*) filter (where e.status = 'OPEN'), count(*) filter (where e.status = 'WON'), coalesce(sum(e.won_value) filter (where e.status = 'WON'), 0)) r
+      from enquiries.enquiries e where e.ad_campaign_id in (select id from meta_ads.ad_items where store_id = ${storeId} and kind = 'campaign') and ${added} and ${mine} group by e.ad_campaign_id, e.ad_id`),
+    rows<{ n: number }>(sql`select count(*)::int n from enquiries.enquiries e where e.ad_campaign_id is null and e.center_id in (select center_id from meta_ads.center_accounts where store_id = ${storeId}) and ${added} and ${mine}`),
   ]);
 
   const byAd = new Map(figures.map(f => [f.ad_id, f]));
@@ -219,6 +248,9 @@ export const metaAdverts = (user: SignedInUser, centerId: string, ask: AdvertAsk
     since, until, today, before: compare, unread, pending: unread + beforeUnread, problem: problem ? forReader(problem, scope.admin) : null, fetchedAt: read?.at ?? null,
     tax: { percent: Number(fromInvoice ? store.invoice_tax_percent : store.tax_percent), included: store.tax_included, invoice: fromInvoice ? store.invoice_date : null },
     campaigns: [...campaigns.values()],
+    // rows: our enquiries and sales per campaign and ad. noRoas "shared": other centers spend from the same ad account
+    // and this manager doesn't manage them, so spend and sales don't belong together. "currency": spend isn't in rupees, as sales are.
+    ours: { rows: ours.map(o => o.r), unsure: unsure?.n ?? 0, noRoas: (store.currency ?? "INR") !== "INR" ? "currency" as const : scope.admin || others.every(o => scope.centers.includes(o.id)) ? null : "shared" as const, breakEven: store.margin_percent ? Math.round(10_000 / Number(store.margin_percent)) / 100 : null },
   };
 });
 
@@ -232,12 +264,12 @@ export const setAdvertGoal = (user: SignedInUser, input: { centerId: string; cam
   await audit(storeId, user.id, "advert_goal", { campaign: input.campaignId, goal: input.goal });
 });
 
-/** The tax rate for the spend breakdown, per ad account (administrators). */
-export const setAdvertTax = (user: SignedInUser, input: { centerId: string; percent: number; included: boolean; fromInvoice: boolean }) => guard(async () => {
+/** The tax rate for the spend breakdown and the profit margin behind the break-even ROAS, per ad account (administrators). */
+export const setAdvertTax = (user: SignedInUser, input: { centerId: string; percent: number; included: boolean; fromInvoice: boolean; margin: number | null }) => guard(async () => {
   const scope = await scopeFor(user);
   needAdmin(scope);
   const storeId = await storeOf(needCenter(scope, input.centerId));
   if (!storeId) throw new AppError("Link this center to an ad account first.", 409);
-  await run(sql`update meta_ads.meta_ad_stores set tax_percent = ${input.percent}, tax_included = ${input.included}, tax_from_invoice = ${input.fromInvoice}, updated_by = ${String(user.id)}, updated_at = now() where store_id = ${storeId}`);
-  await audit(storeId, user.id, "advert_tax", { percent: input.percent, included: input.included, fromInvoice: input.fromInvoice });
+  await run(sql`update meta_ads.meta_ad_stores set tax_percent = ${input.percent}, tax_included = ${input.included}, tax_from_invoice = ${input.fromInvoice}, margin_percent = ${input.margin}::numeric, updated_by = ${String(user.id)}, updated_at = now() where store_id = ${storeId}`);
+  await audit(storeId, user.id, "advert_tax", { percent: input.percent, included: input.included, fromInvoice: input.fromInvoice, margin: input.margin });
 });

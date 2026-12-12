@@ -8,6 +8,7 @@ import type { SessionUser } from "@/components/use-session";
 import { cleanPhone, enq, enquiryNo, sources } from "@/components/enquiries/shared";
 import { calendarFor, refreshOrgIfOld, categoriesOf, useOrg } from "@/components/org/shared";
 import { istDate, slotFrom } from "@/lib/enquiry-schedule";
+import { AdvertPicker, advertInput, noAdvert, useAdverts, type Advert } from "@/components/enquiries/advert-picker";
 import { CategoryPicker, splitProducts } from "@/components/enquiries/category-picker";
 
 const field = "h-11 text-base sm:text-sm";
@@ -35,6 +36,8 @@ export function NewEnquiry({ user, staff, onClose, onCreated, onOpen }: { user: 
   const centers = (org?.centers ?? []).filter(c => c.active !== false);
   const [centerId, setCenterId] = useState("");
   const chosenCenter = centers.length === 1 ? centers[0].id : centerId;
+  const [advert, setAdvert] = useState<Advert>(noAdvert); const [advertProblem, setAdvertProblem] = useState("");
+  const adverts = useAdverts(chosenCenter, source === "AD");
   const institutionName = (id: string) => org?.institutions.find(i => i.id === id)?.name ?? "";
   const manyInstitutions = new Set(centers.map(c => c.institutionId)).size > 1;
   // The categories the chosen center's manager set up (Setup → the center → Categories).
@@ -49,6 +52,7 @@ export function NewEnquiry({ user, staff, onClose, onCreated, onOpen }: { user: 
     const number = cleanPhone(phone, country);
     if (!number) { setProblem(country === "IN" ? "Enter a 10-digit mobile number." : "Enter the full phone number, without the country code."); return; }
     if (centers.length > 1 && !chosenCenter) { setProblem("Choose the center this enquiry is for."); return; }
+    if (source === "AD" && adverts?.length && !advert.campaign) { setAdvertProblem("Choose the campaign, or Not sure."); return; }
     setBusy(true); setProblem(""); setTaken(null);
     try {
       const id = crypto.randomUUID(); const now = Date.now();
@@ -60,6 +64,7 @@ export function NewEnquiry({ user, staff, onClose, onCreated, onOpen }: { user: 
           track: "new", due_at: new Date(start).toISOString(), due_end: new Date(start + replyWithinMs).toISOString() },
         items: splitProducts(products).map(name => ({ id: crypto.randomUUID(), name })),
         events: [["Added", sources[source]]],
+        ...(source === "AD" && adverts?.length ? { advert: advertInput(advert) } : {}),
       });
       if (result.taken && result.id && result.no) { setTaken({ id: result.id, no: result.no, owner: result.owner }); return; }
       if (result.taken) { setProblem("This number already has an open enquiry that you can't see. Ask an administrator."); return; }
@@ -82,7 +87,7 @@ export function NewEnquiry({ user, staff, onClose, onCreated, onOpen }: { user: 
         <Input value={name} onChange={event => setName(event.target.value)} maxLength={80} placeholder="Priya" className={field} />
       </label>
       {centers.length > 1 && <label className="grid gap-1.5 text-sm font-medium">Center
-        <select required value={centerId} onChange={event => { setCenterId(event.target.value); setCategories([]); setProblem(""); }} className="h-11 rounded-md border border-input bg-surface px-3 text-base sm:text-sm">
+        <select required value={centerId} onChange={event => { setCenterId(event.target.value); setCategories([]); setAdvert(noAdvert); setAdvertProblem(""); setProblem(""); }} className="h-11 rounded-md border border-input bg-surface px-3 text-base sm:text-sm">
           <option value="" disabled>Choose the center it&apos;s for</option>
           {manyInstitutions
             ? [...new Set(centers.map(c => c.institutionId))].map(i => <optgroup key={i} label={institutionName(i)}>
@@ -94,6 +99,7 @@ export function NewEnquiry({ user, staff, onClose, onCreated, onOpen }: { user: 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.entries(sources).map(([value, label]) => <button key={value} type="button" aria-pressed={source === value} onClick={() => setSource(value)}
           className={`h-11 rounded-xl border text-sm font-medium ${source === value ? "border-brand bg-brand text-white" : "hover:bg-brand-softer"}`}>{label}</button>)}</div>
       </fieldset>
+      {source === "AD" && chosenCenter && <AdvertPicker list={adverts} value={advert} problem={advertProblem} onChange={next => { setAdvert(next); setAdvertProblem(""); }} />}
       <CategoryPicker options={centerCategories} value={categories} onChange={setCategories} label="Category they want"
         disabledText={centers.length > 1 && !chosenCenter ? "Choose the center first" : undefined} />
       <label className="grid gap-1.5 text-sm font-medium">Products asked for <span className="text-xs font-normal text-slate-500">Optional · type them as they say them, one per line or with commas</span>

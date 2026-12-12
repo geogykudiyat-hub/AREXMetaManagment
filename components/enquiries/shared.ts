@@ -19,6 +19,7 @@ export type Enquiry = Omit<EnquiryRow, "items" | "owner" | "tried" | "ask" | "ba
   owner_id: string; center_id?: string; version: number; tries: number[]; replies: number; first_contact_at?: string; qualified_at?: string; closed_at?: string;
   return_track?: string; cycle_at?: string;
   ask_loss?: boolean; stock_back_at?: string; lost_reason?: string; lost_detail?: string; false_type?: string; won_value?: number; meta_out?: boolean;
+  ad_campaign_id?: string; ad_campaign_name?: string; ad_id?: string; ad_name?: string;
   assigned_by?: string; items: Item[]; events: Array<[string, string | null, string, string]>;
 };
 export type Status = "OPEN" | "WON" | "LOST" | "UNQUALIFIED" | "FALSE" | "NOREPLY";

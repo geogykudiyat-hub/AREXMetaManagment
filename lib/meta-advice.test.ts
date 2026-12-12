@@ -1,7 +1,7 @@
 // By Advert's best and advice rules.   npm run test:meta
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { goalOf, judge, withTax, type AdRow, type CampaignRow, type Figures } from "./meta-advice.ts";
+import { goalOf, judge, withTax, type AdRow, type CampaignRow, type Figures, type OurData, type OurRow } from "./meta-advice.ts";
 
 const money = (n: number) => `₹${Math.round(n)}`;
 const f = (spend: number, leads = 0, more: Partial<{ impressions: number; clicks: number; chats: number; purchases: number; value: number }> = {}): Figures =>
@@ -101,4 +101,56 @@ test("sales without a value are judged by how many there were, not as worth noth
   const sales = { objective: "OUTCOME_SALES" };
   const r = judge([campaign("Valued", [ad("v", f(2000, 0, { purchases: 20, value: 8000 }))], sales), campaign("Bare", [ad("n", f(2000, 0, { purchases: 20 }))], sales)], true, money);
   assert.equal(kindOf(r, "Bare"), "keep");
+});
+
+/* ---------------------------------------------------------------- real ROAS, from our own sales */
+const own = (rows: OurRow[], more: Partial<OurData> = {}): OurData => ({ rows, unsure: 0, noRoas: null, breakEven: 4, net: n => n, ...more });
+const sales = (id: string, ads: AdRow[], objective = "OUTCOME_SALES") => campaign(id, ads, { objective });
+const of = (r: ReturnType<typeof judge>, id: string) => r.campaigns.flatMap(c => [c, ...c.children, ...c.children.flatMap(s => s.children)]).find(n => n.id === id)!;
+
+test("the plan's example: 3,15,000 of sales from 63,000 of ads is ROAS 5", () => {
+  const r = judge([sales("Winter", [ad("video", f(63000, 120))])], true, money, own([["Winter", "video", 100, 0, 15, 262500], ["Winter", null, 20, 0, 3, 52500]]));
+  assert.equal(of(r, "Winter").real, 5); assert.equal(of(r, "Winter").verdict, "making"); assert.equal(r.roas, 5);
+  // The ad knows only the enquiries it was chosen for.
+  assert.equal(of(r, "video").ours.n, 100);
+});
+
+test("only Sales and Engagement campaigns get a ROAS, and others stay out of the total", () => {
+  const r = judge([sales("S", [ad("s", f(1000))]), sales("E", [ad("e", f(1000))], "OUTCOME_ENGAGEMENT"), sales("L", [ad("l", f(5000, 10))], "OUTCOME_LEADS"), sales("T", [ad("t", f(500))], "OUTCOME_TRAFFIC")], true, money,
+    own([["S", "s", 20, 0, 10, 5000], ["E", "e", 20, 0, 10, 3000], ["L", "l", 20, 0, 10, 90000]]));
+  assert.deepEqual(["S", "E", "L", "T"].map(id => of(r, id).real), [5, 3, null, null]);
+  assert.equal(of(r, "L").verdict, "unused"); assert.equal(r.roas, 4);
+});
+
+test("a losing campaign is never raised or named the best", () => {
+  const r = judge([sales("A", [ad("a", f(10000, 100))]), sales("B", [ad("b", f(10000, 20))])], true, money, own([["A", "a", 50, 0, 20, 30000], ["B", "b", 50, 0, 10, 10000]]));
+  assert.equal(of(r, "A").verdict, "losing"); assert.equal(kindOf(r, "A"), "cut"); assert.equal(r.best[0].goal, "roas"); assert.equal(r.best[0].campaign, null);
+  // Too few sales to judge: cheap leads alone don't raise it while its ROAS is under break-even.
+  const few = judge([sales("A", [ad("a", f(10000, 100))]), sales("B", [ad("b", f(10000, 20))])], true, money, own([["A", "a", 50, 0, 3, 3000]]));
+  assert.equal(of(few, "A").verdict, "early"); assert.equal(kindOf(few, "A"), "wait");
+});
+
+test("best by ROAS, whatever Meta's results say", () => {
+  const r = judge([sales("Cheap", [ad("c", f(10000, 500))]), sales("Buyers", [ad("b", f(10000, 40))])], true, money, own([["Cheap", "c", 60, 0, 12, 44000], ["Buyers", "b", 40, 0, 20, 90000]]));
+  assert.equal(r.best[0].campaign?.id, "Buyers"); assert.equal(kindOf(r, "Buyers"), "raise");
+});
+
+test("missing campaigns: no judgement below 8 in 10, unless it already makes money", () => {
+  const rows: OurRow[] = [["A", "a", 50, 0, 10, 20000], ["B", "b", 10, 0, 10, 60000]];
+  const r = judge([sales("A", [ad("a", f(10000))]), sales("B", [ad("b", f(10000))])], true, money, own(rows, { unsure: 40 }));
+  assert.equal(of(r, "A").verdict, "partial"); assert.equal(of(r, "B").verdict, "making"); assert.equal(r.known, 0.6);
+});
+
+test("many open enquiries wait; cheap enquiries that don't buy point at the follow-up", () => {
+  const open = judge([sales("A", [ad("a", f(10000))])], true, money, own([["A", "a", 50, 30, 10, 20000]]));
+  assert.equal(kindOf(open, "A"), "wait");
+  const cheap = judge([sales("A", [ad("a", f(10000))]), sales("B", [ad("b", f(10000))])], true, money, own([["A", "a", 200, 0, 10, 10000], ["B", "b", 40, 0, 20, 80000]]));
+  assert.equal(kindOf(cheap, "A"), "replies");
+});
+
+test("no ROAS on a shared ad account or in another currency, and tax in the spend is taken out first", () => {
+  const rows: OurRow[] = [["A", "a", 20, 0, 10, 50000]], c = [sales("A", [ad("a", f(11800))])];
+  const r = judge(c, true, money, own(rows, { noRoas: "shared" }));
+  assert.equal(of(r, "A").real, null); assert.equal(of(r, "A").verdict, "unknown"); assert.equal(r.roas, null); assert.equal(of(r, "A").ours.sold, 10);
+  assert.equal(of(judge(c, true, money, own(rows, { net: n => n / 1.18 })), "A").real, 5);
 });

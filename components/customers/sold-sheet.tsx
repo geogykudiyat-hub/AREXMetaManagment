@@ -7,6 +7,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { CategoryTiles } from "@/components/customers/customers-screen";
 import { loadSalePreview, tierFor } from "@/components/customers/shared";
 import { categoriesOf, field, rupees, useOrg } from "@/components/org/shared";
+import { AdvertPicker, advertInput, noAdvert, useAdverts } from "@/components/enquiries/advert-picker";
 import { enquiryNo, type Enquiry } from "@/components/enquiries/shared";
 
 type Save = (set: Record<string, unknown>, events: Array<[string, string?]>, extra?: Record<string, unknown>, done?: string) => Promise<boolean>;
@@ -16,7 +17,7 @@ type Save = (set: Record<string, unknown>, events: Array<[string, string?]>, ext
  * they spent, and what they have spent at this center in the last 12 months with the value tier this sale puts them in.
  * That last figure is fetched once when the window opens (and again only if the center is changed).
  */
-export function SoldSheet({ e, busy, onClose, save }: { e: Pick<Enquiry, "id" | "no" | "categories" | "qualified_at" | "center_id">; busy: boolean; onClose: () => void; save: Save }) {
+export function SoldSheet({ e, busy, onClose, save }: { e: Pick<Enquiry, "id" | "no" | "categories" | "qualified_at" | "center_id" | "source" | "ad_campaign_id">; busy: boolean; onClose: () => void; save: Save }) {
   const org = useOrg();
   const centers = org?.centers.filter(c => c.active !== false) ?? [];
   const [centerId, setCenterId] = useState("");
@@ -26,6 +27,9 @@ export function SoldSheet({ e, busy, onClose, save }: { e: Pick<Enquiry, "id" | 
   const categories = org ? categoriesOf(org, center).filter(c => c.active) : [];
   const [chosen, setChosen] = useState<string[] | null>(null);
   const [amount, setAmount] = useState("");
+  // An enquiry from an ad with no campaign yet: asked here once more, as its sale is what the campaign's ROAS counts.
+  const ask = e.source === "AD" && !e.ad_campaign_id && Boolean(e.center_id);
+  const adverts = useAdverts(e.center_id ?? "", ask); const [advert, setAdvert] = useState(noAdvert);
   const [problem, setProblem] = useState<{ on: "categories" | "amount"; text: string } | null>(null);
   const [preview, setPreview] = useState<{ center: string; spend: number; tiers: Array<{ label: string; minValue: number }> } | null>(null);
 
@@ -54,7 +58,7 @@ export function SoldSheet({ e, busy, onClose, save }: { e: Pick<Enquiry, "id" | 
       if (!valid) { setProblem({ on: "amount", text: "Enter the amount in whole rupees, like 1499." }); return; }
       const names = categories.filter(c => picked.includes(c.id)).map(c => c.name).join(", ");
       const closed = { status: "WON", closed_at: new Date().toISOString(), due_at: null, due_end: null, review: false, ask_loss: false };
-      await save({ ...closed, won_value: value, qualified_at: e.qualified_at ?? new Date().toISOString() }, [["Won", `${rupees(value)} · ${names}`]], { sale: { centerId: center, categories: picked } }, "Sale saved");
+      await save({ ...closed, won_value: value, qualified_at: e.qualified_at ?? new Date().toISOString() }, [["Won", `${rupees(value)} · ${names}`]], { sale: { centerId: center, categories: picked }, ...(advertInput(advert).campaignId ? { advert: advertInput(advert) } : {}) }, "Sale saved");
     }}>
       {centers.length > 1 && <label className="grid gap-1.5 text-sm font-medium">Center
         <select value={center} onChange={event => { setCenterId(event.target.value); setChosen(null); setProblem(null); }} className="h-11 rounded-md border border-input bg-surface px-3 text-base sm:text-sm">
@@ -68,6 +72,7 @@ export function SoldSheet({ e, busy, onClose, save }: { e: Pick<Enquiry, "id" | 
         <Input inputMode="numeric" value={amount} onChange={event => { setAmount(event.target.value); setProblem(null); }} placeholder="1499" className={field} aria-invalid={problem?.on === "amount"} />
         {problem?.on === "amount" && <span role="alert" className="text-sm font-normal text-rose-700">{problem.text}</span>}
       </label>
+      {ask && <AdvertPicker list={adverts} value={advert} onChange={setAdvert} optional />}
       <div aria-live="polite" className="rounded-xl bg-brand-softer p-3 text-sm">
         {!known ? <span className="text-slate-500">Looking up what they&apos;ve spent here…</span>
           : after ? <span><CheckCircle2 className="mr-1 inline size-4 text-emerald-700" aria-hidden /><b>{after.label}</b>{before && before.label !== after.label ? ` (up from ${before.label})` : ""} · {rupees(known.spend + value)} spent here in the last 12 months</span>

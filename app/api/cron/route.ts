@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { purgeExpiredSignIns } from "@/lib/login-server";
 import { refreshSpend } from "@/lib/customers";
 import { metaDaily } from "@/lib/meta-ads";
+import { refreshAdvertNames } from "@/lib/meta-adverts";
 import { syncMetaLists } from "@/lib/meta-lists";
 import { purgeDeleted } from "@/lib/org";
 
@@ -29,5 +30,8 @@ export async function GET(request: Request) {
   // Meta Ads: advert sales still waiting, customer audiences that are due, Lookalikes still to be made.
   try { result.metaAds = await metaDaily(); }
   catch { ok = false; console.error("Scheduled Meta Ads run failed"); result.metaAds = { error: "failed" }; }
+  // The campaign names staff choose from when an enquiry came from an ad.
+  try { result.advertNames = await refreshAdvertNames(); }
+  catch { ok = false; console.error("Scheduled campaign name update failed"); result.advertNames = { error: "failed" }; }
   return Response.json(result, { status: ok ? 200 : 500 });
 }

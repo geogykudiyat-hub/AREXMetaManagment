@@ -48,7 +48,7 @@ export function CenterMeta({ centerId, centerName }: { centerId: string; centerN
       <Connection key={`${store.store_id}:${store.ad_account_id}:${store.offline_key_saved_at}`} centerId={centerId} store={store} onSaved={reload} />
       <div className="space-y-4">
         <SwitchOn centerId={centerId} store={store} onSaved={reload} />
-        <Tax key={`${store.store_id}:${store.tax_percent}:${store.tax_included}:${store.tax_from_invoice}`} centerId={centerId} store={store} onSaved={reload} />
+        <Tax key={`${store.store_id}:${store.margin_percent}:${store.tax_percent}:${store.tax_included}:${store.tax_from_invoice}`} centerId={centerId} store={store} onSaved={reload} />
       </div>
     </div>
   </div>;
@@ -171,20 +171,23 @@ function SwitchOn({ centerId, store, onSaved }: { centerId: string; store: Store
   </Part>;
 }
 
-/** The tax added to ad spend in By Advert. Meta's own rate is known only from monthly invoices. */
+/** The tax added to ad spend in By Advert, and the profit margin behind its break-even ROAS. Meta's own rate is known only from monthly invoices. */
 function Tax({ centerId, store, onSaved }: { centerId: string; store: Store; onSaved: () => Promise<void> }) {
   const [percent, setPercent] = useState(String(store.tax_percent));
   const [included, setIncluded] = useState(store.tax_included);
   const [fromInvoice, setFromInvoice] = useState(store.tax_from_invoice);
-  const [error, setError] = useState("");
+  const [margin, setMargin] = useState(store.margin_percent === null ? "" : String(store.margin_percent));
+  const [error, setError] = useState(""); const [marginError, setMarginError] = useState("");
   const [busy, setBusy] = useState(false);
-  return <Part n={3} title="Tax on ad spend">
+  return <Part n={3} title="Tax and profit margin">
     <form className="space-y-4" onSubmit={async e => {
       e.preventDefault();
       const rate = Number(percent);
       if (!percent.trim() || !(rate >= 0 && rate <= 50)) { setError("Enter a rate from 0 to 50."); return; }
+      const profit = margin.trim() ? Number(margin) : null;
+      if (profit !== null && !(profit >= 1 && profit <= 100)) { setMarginError("Enter a margin from 1 to 100, or leave it empty."); return; }
       setBusy(true);
-      try { await metaPost({ action: "advert_tax", centerId, percent: rate, included, fromInvoice }); toast.success("Saved"); await onSaved(); } catch (err) { toast.error(err instanceof Error ? err.message : "Couldn't save."); } finally { setBusy(false); }
+      try { await metaPost({ action: "advert_tax", centerId, percent: rate, included, fromInvoice, margin: profit }); toast.success("Saved"); await onSaved(); } catch (err) { toast.error(err instanceof Error ? err.message : "Couldn't save."); } finally { setBusy(false); }
     }}>
       <label className="grid gap-1.5 text-sm font-medium">GST rate, % <Help>By Advert splits ad spend into spend, GST and total. Applies to every center on this ad account.</Help>
         <Input inputMode="decimal" maxLength={5} value={percent} onChange={e => { setPercent(e.target.value); setError(""); }} className={cn(fieldClass, "max-w-32")} /><FieldError text={error} /></label>
@@ -192,7 +195,9 @@ function Tax({ centerId, store, onSaved }: { centerId: string; store: Store; onS
         <span><span className="block font-medium">Meta&apos;s spend already includes GST</span><Help>Compare one Meta invoice with the amount spent in Ads Manager for the same dates. Tick this if they match with the tax in.</Help></span></label>
       <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm"><input type="checkbox" checked={fromInvoice} onChange={e => setFromInvoice(e.target.checked)} className="mt-0.5 size-5 accent-[var(--brand)]" />
         <span><span className="block font-medium">Use the rate on Meta&apos;s invoice when there is one</span><Help>{store.invoice_tax_percent !== null ? `The invoice of ${store.invoice_date} has ${store.invoice_tax_percent}%.` : "Meta gives invoices only to accounts on monthly invoicing. None found, so the rate above is used."}</Help></span></label>
-      <Button type="submit" disabled={busy} className="h-11 rounded-xl text-[15px] font-semibold">{busy ? "Saving…" : "Save tax"}</Button>
+      <label className="grid gap-1.5 text-sm font-medium">Profit margin, % <span className="sr-only">optional</span> <Help>What is left of each 100 of sales after the cost of the goods, before ads. By Advert uses it to say which campaigns make money: at 25%, a campaign breaks even at ROAS 4. Managers see the break-even ROAS. Leave empty if you aren&apos;t sure.</Help>
+        <Input inputMode="decimal" maxLength={5} value={margin} placeholder="25" onChange={e => { setMargin(e.target.value); setMarginError(""); }} className={cn(fieldClass, "max-w-32")} /><FieldError text={marginError} /></label>
+      <Button type="submit" disabled={busy} className="h-11 rounded-xl text-[15px] font-semibold">{busy ? "Saving…" : "Save"}</Button>
     </form>
   </Part>;
 }
