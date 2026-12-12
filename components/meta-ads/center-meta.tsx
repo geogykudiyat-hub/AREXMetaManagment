@@ -14,8 +14,8 @@ const fieldClass = "h-11 text-base sm:text-sm";
 
 /**
  * Institutions Setup → a center → Meta Ads (administrators only). The center is linked to an ad account (its own, or
- * one it shares with other centers), then set up in two numbered parts: the Meta connection and switching sending on
- * (which also keeps the audiences made in Meta Ads → Audience up to date). On a laptop the connection sits beside the other two.
+ * one it shares with other centers), then set up in three numbered parts: the Meta connection, switching sending on
+ * (which also keeps the audiences made in Meta Ads → Audience up to date) and the tax on ad spend. On a laptop the connection sits beside the other two.
  */
 export function CenterMeta({ centerId, centerName }: { centerId: string; centerName: string }) {
   const [data, setData] = useState<Settings | null>(null);
@@ -46,7 +46,10 @@ export function CenterMeta({ centerId, centerName }: { centerId: string; centerN
     {!data.secretReady && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">The server can&apos;t store Meta keys yet. Add META_ADS_SECRET (32 characters or more) in Vercel → Project → Settings → Environment Variables, then redeploy.</p>}
     <div className="grid items-start gap-4 lg:grid-cols-2">
       <Connection key={`${store.store_id}:${store.ad_account_id}:${store.offline_key_saved_at}`} centerId={centerId} store={store} onSaved={reload} />
-      <SwitchOn centerId={centerId} store={store} onSaved={reload} />
+      <div className="space-y-4">
+        <SwitchOn centerId={centerId} store={store} onSaved={reload} />
+        <Tax key={`${store.store_id}:${store.tax_percent}:${store.tax_included}:${store.tax_from_invoice}`} centerId={centerId} store={store} onSaved={reload} />
+      </div>
     </div>
   </div>;
 }
@@ -165,5 +168,31 @@ function SwitchOn({ centerId, store, onSaved }: { centerId: string; store: Store
       }} />
     </div>
     <p className="mt-2 text-xs text-slate-500">A sale counts as an advert sale when the enquiry&apos;s source is Ad and it is marked won. Each is labelled First order or Repeat order. Audiences are made in <Link href="/meta-ads/audience" className="font-medium text-brand-text underline">Meta Ads → Audience</Link>.</p>
+  </Part>;
+}
+
+/** The tax added to ad spend in By Advert. Meta's own rate is known only from monthly invoices. */
+function Tax({ centerId, store, onSaved }: { centerId: string; store: Store; onSaved: () => Promise<void> }) {
+  const [percent, setPercent] = useState(String(store.tax_percent));
+  const [included, setIncluded] = useState(store.tax_included);
+  const [fromInvoice, setFromInvoice] = useState(store.tax_from_invoice);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  return <Part n={3} title="Tax on ad spend">
+    <form className="space-y-4" onSubmit={async e => {
+      e.preventDefault();
+      const rate = Number(percent);
+      if (!percent.trim() || !(rate >= 0 && rate <= 50)) { setError("Enter a rate from 0 to 50."); return; }
+      setBusy(true);
+      try { await metaPost({ action: "advert_tax", centerId, percent: rate, included, fromInvoice }); toast.success("Saved"); await onSaved(); } catch (err) { toast.error(err instanceof Error ? err.message : "Couldn't save."); } finally { setBusy(false); }
+    }}>
+      <label className="grid gap-1.5 text-sm font-medium">GST rate, % <Help>By Advert splits ad spend into spend, GST and total. Applies to every center on this ad account.</Help>
+        <Input inputMode="decimal" maxLength={5} value={percent} onChange={e => { setPercent(e.target.value); setError(""); }} className={cn(fieldClass, "max-w-32")} /><FieldError text={error} /></label>
+      <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm"><input type="checkbox" checked={included} onChange={e => setIncluded(e.target.checked)} className="mt-0.5 size-5 accent-[var(--brand)]" />
+        <span><span className="block font-medium">Meta&apos;s spend already includes GST</span><Help>Compare one Meta invoice with the amount spent in Ads Manager for the same dates. Tick this if they match with the tax in.</Help></span></label>
+      <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm"><input type="checkbox" checked={fromInvoice} onChange={e => setFromInvoice(e.target.checked)} className="mt-0.5 size-5 accent-[var(--brand)]" />
+        <span><span className="block font-medium">Use the rate on Meta&apos;s invoice when there is one</span><Help>{store.invoice_tax_percent !== null ? `The invoice of ${store.invoice_date} has ${store.invoice_tax_percent}%.` : "Meta gives invoices only to accounts on monthly invoicing. None found, so the rate above is used."}</Help></span></label>
+      <Button type="submit" disabled={busy} className="h-11 rounded-xl text-[15px] font-semibold">{busy ? "Saving…" : "Save tax"}</Button>
+    </form>
   </Part>;
 }

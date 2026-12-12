@@ -16,7 +16,7 @@
     "db:migrate": "node scripts/db-migrate.mjs",
     "db:app-login": "node scripts/app-login.mjs",
     "db:create-admin": "node --experimental-strip-types scripts/create-admin.mjs",
-    "test:meta": "node --experimental-strip-types --test lib/meta-rules.test.ts lib/meta-stand-in.test.ts",
+    "test:meta": "node --experimental-strip-types --test lib/meta-rules.test.ts lib/meta-advice.test.ts lib/meta-stand-in.test.ts",
     "test:enquiries": "node --experimental-strip-types --test lib/enquiry-schedule.test.ts lib/phone.test.ts",
     "meta:stand-in": "node scripts/meta-stand-in.mjs",
     "db:test-profiles": "node --experimental-strip-types scripts/create-test-profiles.mjs"
@@ -25,7 +25,7 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "drizzle-orm": "0.45.2",
-    "fflate": "0.8.2",
+    "fflate": "0.8.4",
     "input-otp": "1.4.2",
     "lucide-react": "1.31.0",
     "next": "16.4.6",

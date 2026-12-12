@@ -49,15 +49,41 @@ function checkEvent(e) {
   return null;
 }
 
-const insights = [
-  { campaign_name: "Winter sale", adset_name: "Kochi 25-45", ad_name: "Frocks carousel", ad_id: "1201", spend: "4520.50",
-    actions: [{ action_type: "onsite_conversion.messaging_conversation_started_7d", value: "64" }, { action_type: "messaging_conversation_started_7d", value: "60" }, { action_type: "lead", value: "12" }, { action_type: "purchase", value: "5" }, { action_type: "omni_purchase", value: "6" }],
-    action_values: [{ action_type: "omni_purchase", value: "18400" }, { action_type: "purchase", value: "15200" }] },
-  { campaign_name: "Winter sale", adset_name: "Kochi 25-45", ad_name: "Shoes video", ad_id: "1202", spend: "2100",
-    actions: [{ action_type: "onsite_conversion.messaging_conversation_started_7d", value: "30" }, { action_type: "lead", value: "4" }] },
-  { campaign_name: "Toys", adset_name: "Lookalike 1%", ad_name: "Toys reel", ad_id: "1203", spend: "980",
-    actions: [{ action_type: "offsite_conversion.fb_pixel_purchase", value: "2" }], action_values: [{ action_type: "offsite_conversion.fb_pixel_purchase", value: "3600" }] },
+const insightCalls = []; // for GET /_insights
+// Adverts: campaigns > ad sets > ads, with made-up figures for every day. Each ad: [id, name, status, spend a day,
+// results a day, click rate, what it brings, sale value]. Deleted ads come back from /insights only when asked for with a filter on
+// ad.effective_status, and are never listed, like Meta.
+const adTree = [
+  { id: "9001", name: "Winter sale", status: "ACTIVE", objective: "OUTCOME_LEADS", sets: [
+    { id: "9101", name: "Kochi 25-45", status: "ACTIVE", budget: "150000", ads: [["1201", "Frocks carousel", "ACTIVE", 750, 5.5, 0.02, "lead"], ["1202", "Shoes video", "ACTIVE", 580, 2.4, 0.012, "lead"]] },
+    { id: "9102", name: "Thrissur 25-45", status: "ACTIVE", budget: "80000", ads: [["1204", "Festive collection reel with a long name", "ACTIVE", 660, 2.1, 0.01, "lead"], ["1205", "Old offer", "DELETED", 120, 0.2, 0.008, "lead"]] }] },
+  { id: "9002", name: "Toys", status: "ACTIVE", objective: "OUTCOME_LEADS", budget: "140000", sets: [
+    { id: "9103", name: "Lookalike 1%", status: "ACTIVE", ads: [["1203", "Toys reel", "ACTIVE", 900, 1.8, 0.009, "lead"], ["1206", "Toys photo", "ACTIVE", 433, 0, 0.004, "lead"]] }] },
+  { id: "9003", name: "WhatsApp chats", status: "ACTIVE", objective: "OUTCOME_ENGAGEMENT", sets: [
+    { id: "9104", name: "Ernakulam 20 km", status: "ACTIVE", budget: "40000", ads: [["1207", "Ask for prices", "ACTIVE", 300, 12, 0.03, "chat"], ["1208", "Store tour", "PAUSED", 90, 2, 0.011, "chat"]] }] },
+  { id: "9004", name: "Onam catalogue", status: "PAUSED", objective: "OUTCOME_SALES", sets: [
+    { id: "9105", name: "Past buyers", status: "CAMPAIGN_PAUSED", budget: "50000", ads: [["1209", "Catalogue", "CAMPAIGN_PAUSED", 400, 0.8, 0.015, "purchase", 1900]] }] },
+  { id: "9005", name: "Never started", status: "PAUSED", objective: "OUTCOME_TRAFFIC", sets: [] },
 ];
+const adEvents = { lead: ["lead", "onsite_conversion.lead_grouped"], chat: ["onsite_conversion.messaging_conversation_started_7d", "messaging_conversation_started_7d"], purchase: ["purchase", "omni_purchase"] };
+function adRows(since, until, withDeleted) {
+  const out = [];
+  for (let t = Date.parse(since); t <= Math.min(Date.parse(until), Date.now()); t += 86_400_000) {
+    const date = new Date(t).toISOString().slice(0, 10), n = t / 86_400_000;
+    for (const c of adTree) for (const s of c.sets) for (const [ad_id, ad_name, status, spend, results, rate, kind, value] of s.ads) {
+      if (status === "DELETED" && !withDeleted) continue;
+      const wave = 1 + 0.2 * Math.sin(n * 1.7 + Number(ad_id)), cost = spend * wave, impressions = Math.round(cost * 6);
+      const count = Math.floor(results * (n + 1)) - Math.floor(results * n);
+      out.push({ campaign_id: c.id, campaign_name: c.name, adset_id: s.id, adset_name: s.name, ad_id, ad_name, date_start: date, date_stop: date, spend: cost.toFixed(2), impressions: String(impressions), inline_link_clicks: String(Math.round(impressions * rate)),
+        ...(count ? { actions: adEvents[kind].map(action_type => ({ action_type, value: String(count) })) } : {}), ...(count && value ? { action_values: [{ action_type: "omni_purchase", value: String(count * value) }] } : {}) });
+    }
+  }
+  return out;
+}
+const paged = (res, url, list) => {
+  const after = Number(url.searchParams.get("after") ?? 0), limit = Math.min(Number(url.searchParams.get("limit") ?? 25), 500), page = list.slice(after, after + limit), more = after + page.length < list.length;
+  return send(res, 200, { data: page, paging: { cursors: { after: String(after + page.length) }, ...(more ? { next: "more" } : {}) } });
+};
 
 const metaLabels = ["HIGH_VALUE_CUSTOMERS", "LOW_VALUE_CUSTOMERS", "AT_RISK", "DISENGAGED", "GENERAL_CUSTOMERS", "QUALIFIED_LEADS", "DISQUALIFIED_LEADS", "ENGAGED_USERS", "APP_USERS", "TRIAL_USERS"];
 const server = createServer(async (req, res) => {
@@ -65,6 +91,7 @@ const server = createServer(async (req, res) => {
   let raw = "";
   for await (const chunk of req) raw += chunk;
   if (url.pathname === "/_events") return send(res, 200, { received });
+  if (url.pathname === "/_insights") return send(res, 200, { calls: insightCalls });
   const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
   if (url.searchParams.has("access_token")) return fail(res, 400, "Send the key in the Authorization header, never in the address.");
   if (!token) return fail(res, 400, "An access token is required.", 104);
@@ -79,15 +106,22 @@ const server = createServer(async (req, res) => {
   if (node === "me" && !edge) return send(res, 200, { id: "robot", name: "Stand-in system user" });
   if (node === "me" && edge === "permissions") return send(res, 200, { data: ["ads_management", "ads_read", "business_management"].map(permission => ({ permission, status: "granted" })) });
 
+  // Invoices: only a business on monthly invoicing has them (here: an ad account whose ID ends in 7).
+  if (edge === "business_invoices") return node === "7007" ? send(res, 200, { data: [{ id: "i1", invoice_date: "2026-11-30", billed_amount_details: { net_amount: "100000", tax_amount: "18000" } }] }) : fail(res, 400, "Permissions error", 200);
   if (/^act_\d+$/.test(node ?? "")) {
-    if (!edge && method === "GET") return send(res, 200, { id: node, name: "Stand-in ad account", business: { id: "biz1", name: "Stand-in business" } });
+    if (!edge && method === "GET") return send(res, 200, { id: node, name: "Stand-in ad account", currency: "INR", timezone_name: "Asia/Kolkata", business: { id: node.endsWith("7") ? "7007" : "7001", name: "Stand-in business" } });
+    if (edge === "campaigns") return paged(res, url, adTree.map(c => ({ id: c.id, name: c.name, effective_status: c.status, objective: c.objective, ...(c.budget ? { daily_budget: c.budget } : {}) })));
+    if (edge === "adsets") return paged(res, url, adTree.flatMap(c => c.sets.map(s => ({ id: s.id, name: s.name, effective_status: s.status, campaign_id: c.id, ...(s.budget ? { daily_budget: s.budget } : {}) }))));
+    if (edge === "ads") return paged(res, url, adTree.flatMap(c => c.sets.flatMap(s => s.ads.map(([id, name, status]) => ({ id, name, effective_status: status, adset_id: s.id })))).filter(a => a.effective_status !== "DELETED"));
     if (edge === "insights") {
       const range = JSON.parse(url.searchParams.get("time_range") ?? "{}");
-      if (!range.since || !range.until) return fail(res, 400, "time_range needs since and until.");
-      const after = Number(url.searchParams.get("after") ?? 0), limit = Number(url.searchParams.get("limit") ?? 100);
-      const page = insights.slice(after, after + Math.min(limit, 2)); // 2 a page, so paging gets used
-      const more = after + page.length < insights.length;
-      return send(res, 200, { data: page, paging: { cursors: { after: String(after + page.length) }, ...(more ? { next: "more" } : {}) } });
+      if (!/^\d{4}-\d\d-\d\d$/.test(range.since ?? "") || !/^\d{4}-\d\d-\d\d$/.test(range.until ?? "") || range.since > range.until) return fail(res, 400, "time_range needs since and until.");
+      const first = new Date(); first.setUTCMonth(first.getUTCMonth() - 37);
+      if (Date.parse(range.since) < first.getTime()) return fail(res, 400, "The start date of the time range cannot be beyond 37 months from the current date", 3018);
+      if (url.searchParams.get("level") !== "ad" || url.searchParams.get("time_increment") !== "1") return fail(res, 400, "The stand-in only answers level=ad with time_increment=1.");
+      const filter = JSON.parse(url.searchParams.get("filtering") ?? "[]").find(f => f.field === "ad.effective_status");
+      insightCalls.push(range);
+      return paged(res, url, adRows(range.since, range.until, filter?.value.includes("DELETED")));
     }
     if (edge === "customaudiences" && method === "POST") {
       if (body.subtype === "CUSTOM") {

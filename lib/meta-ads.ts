@@ -4,8 +4,8 @@ import { getDb } from "@/db";
 import { accessFor, viewCenterIds } from "@/lib/org";
 import { AppError, type SignedInUser } from "@/lib/session";
 import {
-  advertReport, graphVersion, indiaRange, lookalikeMinimum, lookalikeSpec, maxEventAgeDays, outcomeOf, purchaseEvent, redact, testEvent,
-  type InsightRow, type ResultForEvent,
+  graphVersion, lookalikeMinimum, lookalikeSpec, maxEventAgeDays, outcomeOf, purchaseEvent, redact, testEvent,
+  type ResultForEvent,
 } from "@/lib/meta-rules";
 
 /**
@@ -18,7 +18,7 @@ import {
  *     center's ad account as a Purchase: only a scrambled phone, the scrambled country, the time and the amount.
  *   * Each ad account keeps one customer list in Meta (everyone who bought at its centers, or only advert buyers), and
  *     a 1% Lookalike once the list has 100 people.
- *   * Meta's own per-advert figures are read back and kept 10 minutes in the database.
+ *   * Meta's own per-advert figures are read back and kept per day (lib/meta-adverts.ts).
  *
  * Who sees what, from the signed-in person only:
  *   * Administrators: everything, and they alone set up, switch on, send again and see the Audience.
@@ -28,8 +28,8 @@ import {
  */
 
 type Row = Record<string, unknown>;
-const rows = async <T = Row>(query: SQL) => (await getDb().execute(query)) as unknown as T[];
-const run = (query: SQL) => getDb().execute(query);
+export const rows = async <T = Row>(query: SQL) => (await getDb().execute(query)) as unknown as T[];
+export const run = (query: SQL) => getDb().execute(query);
 
 /* ---------------------------------------------------------------- the key */
 
@@ -71,7 +71,7 @@ type GraphAnswer<T> = { http?: number; body?: T & { error?: GraphError }; error?
 const notOpened = new Set(["ENOTFOUND", "ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"]);
 
 /** One call. The key goes only in the Authorization header; answers never throw, so each caller decides. */
-async function graph<T = Row>(token: string, method: "GET" | "POST" | "DELETE", path: string, body?: unknown, query: Record<string, string> = {}): Promise<GraphAnswer<T>> {
+export async function graph<T = Row>(token: string, method: "GET" | "POST" | "DELETE", path: string, body?: unknown, query: Record<string, string> = {}): Promise<GraphAnswer<T>> {
   const url = `${graphBase()}/${path}${Object.keys(query).length ? "?" + new URLSearchParams(query) : ""}`;
   try {
     const response = await fetch(url, {
@@ -86,7 +86,7 @@ async function graph<T = Row>(token: string, method: "GET" | "POST" | "DELETE", 
     return { network: notOpened.has(code) ? "not_opened" : "dropped", error: { message: "Couldn't reach Meta." } };
   }
 }
-const words = (a: GraphAnswer<unknown>) => (a.error?.error_user_msg || a.error?.message || "Meta didn't answer.").slice(0, 300);
+export const words = (a: GraphAnswer<unknown>) => (a.error?.error_user_msg || a.error?.message || "Meta didn't answer.").slice(0, 300);
 
 /* ---------------------------------------------------------------- who may see what */
 
@@ -108,7 +108,7 @@ export function needCenter(scope: Scope, centerId: string) {
 export function needAdmin(scope: Scope) {
   if (!scope.admin) throw new AppError("Only an administrator can do this.", 403);
 }
-async function storeOf(centerId: string) {
+export async function storeOf(centerId: string) {
   const [row] = await rows<{ store_id: string }>(sql`select store_id from meta_ads.center_accounts where center_id = ${centerId}`);
   return row?.store_id ?? null;
 }
@@ -148,7 +148,7 @@ export const metaCenters = (user: SignedInUser) => guard(async () => {
 const storeColumns = sql`s.store_id, s.name, s.send_enabled, s.enabled_at, s.ad_account_id, s.offline_dataset_id, s.offline_key_cipher is not null key_saved,
   s.offline_key_saved_at, s.audience_enabled, s.audience_name, s.audience_who, s.audience_id is not null audience_made, s.lookalike_id is not null lookalike,
   s.audience_synced_at, s.audience_attempted_at, s.audience_failed, s.audience_count, s.audience_added, s.audience_removed, s.audience_note,
-  s.lookalike_tried_at, s.lookalike_note, s.sender_ran_at`;
+  s.lookalike_tried_at, s.lookalike_note, s.sender_ran_at, s.tax_percent::float8 tax_percent, s.tax_included, s.tax_from_invoice, s.invoice_tax_percent::float8 invoice_tax_percent, s.invoice_date::text invoice_date`;
 
 /** Flow: one center's last 24 hours, the sender, its ad account, and what needs a look. */
 export const metaFlow = (user: SignedInUser, centerId: string) => guard(async () => {
@@ -172,13 +172,15 @@ export const metaFlow = (user: SignedInUser, centerId: string) => guard(async ()
     select count(*) filter (where enabled)::int "on", count(*) filter (where enabled and failed)::int failed, max(synced_at) synced_at,
       (array_agg(note order by attempted_at desc) filter (where enabled and failed))[1] note
     from sales.meta_lists where center_id = ${centerId}`);
-  const hourly = store?.sender_ran_at && Date.now() - new Date(String(store.sender_ran_at)).getTime() < 2 * 3_600_000;
+  // The daily job (vercel.json, 03:00 UTC) is the slowest it runs, so a day plus a little slack still counts as on time.
+  const onTime = store?.sender_ran_at && Date.now() - new Date(String(store.sender_ran_at)).getTime() < 26 * 3_600_000;
   const checks = [
     { label: "Sending switched on", ok: sending },
     { label: "Offline dataset and key saved", ok: Boolean(store?.offline_dataset_id && store?.key_saved) },
     { label: "Ad account ID saved", ok: Boolean(store?.ad_account_id) },
     { label: figures.last_sent ? `Last purchase accepted ${agoWords(figures.last_sent)}` : "No purchase accepted yet", ok: Boolean(figures.last_sent), optional: !figures.last_sent },
-    { label: store?.sender_ran_at ? `Update ran ${agoWords(store.sender_ran_at)}` : "Update hasn't run yet", ok: Boolean(hourly), optional: !store?.sender_ran_at },
+    // Only once sending is on: before that the update has nothing to send, so its time means nothing.
+    ...(sending ? [{ label: store?.sender_ran_at ? `Update ran ${agoWords(store.sender_ran_at)}` : "Update hasn't run yet", ok: Boolean(onTime), optional: !store?.sender_ran_at }] : []),
     { label: lists.on ? lists.failed ? `${lists.failed} ${lists.failed === 1 ? "audience" : "audiences"} didn't update` : `Audiences updated ${agoWords(lists.synced_at)}` : "No audience switched on", ok: Boolean(lists.on) && !lists.failed, optional: !lists.on },
   ];
   const issues: Array<{ text: string; action: "report" | "setup" | "audience" | "none" }> = [];
@@ -190,11 +192,11 @@ export const metaFlow = (user: SignedInUser, centerId: string) => guard(async ()
   const shownIssues = scope.admin ? issues : issues.map(i => i.action === "setup" ? { text: `${i.text} An administrator sets this up.`, action: "none" as const } : i);
   return {
     admin: scope.admin, centerId,
-    account: store ? { name: store.name, adAccount: store.ad_account_id, state: !connected ? "Not set up" : sending ? "Working · offline updates" : "Switched off", lastSent: figures.last_sent, audienceAt: lists.synced_at, audiencesOn: lists.on } : null,
+    account: store ? { name: store.name, adAccount: scope.admin ? store.ad_account_id : null, state: !connected ? "Not set up" : sending ? "Working · offline updates" : "Switched off", lastSent: figures.last_sent, audienceAt: lists.synced_at, audiencesOn: lists.on } : null,
     sending, figures, attention,
     band: !sending ? "off" : attention || lists.failed ? "attention" : "ok",
     issues: shownIssues, setupNeeded: !connected || !sending, checks,
-    quiet: !store?.sender_ran_at || Date.now() - new Date(String(store.sender_ran_at)).getTime() > 5 * 60_000,
+    quiet: sending && (!store?.sender_ran_at || Date.now() - new Date(String(store.sender_ran_at)).getTime() > 5 * 60_000),
   };
 });
 
@@ -242,38 +244,6 @@ export const metaResult = (user: SignedInUser, centerId: string, id: string) => 
   const { phone_hash: _hidden, ...shown } = result;
   void _hidden;
   return { result: shown, journey, canSendAgain: scope.admin && !result.opted_out && ["refused", "held", "unconfirmed"].includes(String(result.status)) };
-});
-
-/** By Advert: Meta's figures for the center's ad account, kept 10 minutes in the database. */
-export const metaAdverts = (user: SignedInUser, centerId: string, days: 7 | 30 | 90, refresh: boolean) => guard(async () => {
-  const scope = await scopeFor(user);
-  needCenter(scope, centerId);
-  const storeId = await storeOf(centerId);
-  const [store] = storeId ? await rows<{ account: string | null; cipher: string | null; name: string }>(sql`select ad_account_id account, offline_key_cipher cipher, name from meta_ads.meta_ad_stores where store_id = ${storeId}`) : [];
-  if (!store?.account || !store.cipher) return { ready: false as const };
-  // Which other centers share the ad account: names for administrators, only "other centers" for managers (they may
-  // belong to another institution).
-  const others = (await rows<{ name: string }>(sql`select c.name from meta_ads.center_accounts a join org.centers c on c.id = a.center_id where a.store_id = ${storeId} and a.center_id <> ${centerId} order by c.name`)).map(r => r.name);
-  const shared = scope.admin ? others : others.length ? [`${others.length} other ${others.length === 1 ? "center" : "centers"}`] : [];
-  const [cached] = await rows<{ body: Row; fetched_at: string }>(sql`select body, fetched_at from meta_ads.meta_ad_insights where store_id = ${storeId} and days = ${days} and fetched_at > now() - interval '10 minutes'`);
-  if (cached && !refresh) return { ready: true as const, account: store.name, shared, fetchedAt: cached.fetched_at, ...(cached.body as ReturnType<typeof advertReport>) };
-  const token = decryptMetaKey(store.cipher);
-  const { since, until } = indiaRange(days);
-  const found: InsightRow[] = [];
-  let after: string | undefined;
-  for (let page = 0; page < 5; page++) {
-    const answer = await graph<{ data?: InsightRow[]; paging?: { cursors?: { after?: string }; next?: string } }>(token, "GET", `${store.account}/insights`, undefined, {
-      level: "ad", fields: "campaign_name,adset_name,ad_name,ad_id,spend,actions,action_values", time_range: JSON.stringify({ since, until }), limit: "100", ...(after ? { after } : {}),
-    });
-    if (answer.error) throw new AppError(`Meta didn't give the advert figures: ${words(answer)}`, 502);
-    found.push(...(answer.body?.data ?? []));
-    after = answer.body?.paging?.next ? answer.body.paging.cursors?.after : undefined;
-    if (!after) break;
-  }
-  const report = advertReport(found);
-  await run(sql`insert into meta_ads.meta_ad_insights (store_id, days, fetched_at, body) values (${storeId}, ${days}, now(), ${JSON.stringify(report)}::jsonb)
-    on conflict (store_id, days) do update set fetched_at = now(), body = excluded.body`);
-  return { ready: true as const, account: store.name, shared, fetchedAt: new Date().toISOString(), ...report };
 });
 
 /** The people the customer audience should hold now: scrambled phones of buyers at the account's centers. */
@@ -390,10 +360,16 @@ export const metaChange = (user: SignedInUser, change: MetaChange) => guard(asyn
       const moved = before?.account && before.account !== "act_" + account;
       await run(sql`update meta_ads.meta_ad_stores set name = ${name.slice(0, 80)}, ad_account_id = ${"act_" + account}, offline_dataset_id = ${dataset},
         ${key ? sql`offline_key_cipher = ${encrypt(key)}, offline_key_saved_at = now(),` : sql``}
+        adverts_failed_at = null, adverts_problem = null,
         ${moved ? sql`audience_id = null, lookalike_id = null, audience_synced_at = null, audience_count = 0, audience_added = 0, audience_removed = 0, audience_note = null, audience_failed = false, lookalike_tried_at = null, lookalike_note = null,` : sql``}
         updated_by = ${String(me)}, updated_at = now() where store_id = ${storeId}`);
       // The customer list and Lookalike belong to the old ad account, so they are forgotten with it.
-      if (moved) { await run(sql`delete from meta_ads.meta_ad_audience_members where store_id = ${storeId}`); await run(sql`delete from meta_ads.meta_ad_insights where store_id = ${storeId}`); }
+      if (moved) {
+        await run(sql`delete from meta_ads.meta_ad_audience_members where store_id = ${storeId}`);
+        // So do its adverts' figures, its currency, time zone and invoice.
+        for (const table of ["ad_days", "ad_days_read", "ad_items"]) await run(sql`delete from meta_ads.${sql.raw(table)} where store_id = ${storeId}`);
+        await run(sql`update meta_ads.meta_ad_stores set items_read_at = null, account_read_at = null, currency = null, timezone = null, invoice_tax_percent = null, invoice_date = null where store_id = ${storeId}`);
+      }
       await audit(storeId, me, "settings_saved", { adAccount: "act_" + account, dataset, accountChanged: Boolean(moved) });
       if (key) await audit(storeId, me, "key_saved");
       return { kick: true };
@@ -513,6 +489,10 @@ export function kickSender() {
 }
 
 async function senderPass() {
+  // Nothing switched on and nothing left waiting: stop after one small read, so unset accounts cost no database traffic.
+  const [busy] = await rows<{ yes: boolean }>(sql`select exists (select 1 from meta_ads.meta_ad_stores where send_enabled or audience_enabled)
+    or exists (select 1 from meta_ads.meta_ad_results where status = 'waiting') yes`);
+  if (!busy?.yes) return;
   // 1. Claims older than 5 minutes: Meta may already have them, so they are never sent again automatically.
   await run(sql`update meta_ads.meta_ad_results set status = 'unconfirmed', claimed_at = null, note = 'Sending took too long, so Meta may already have it. It was not sent again.'
     where status = 'waiting' and claimed_at < now() - interval '5 minutes'`);
@@ -559,7 +539,8 @@ async function senderPass() {
     await run(sql`update meta_ads.meta_ad_results set status = ${outcome.status}, note = ${outcome.note ?? null}, claimed_at = null,
       attempts = attempts + ${outcome.countTry ? 1 : 0}, sent_at = case when ${outcome.status} = 'sent' then now() else sent_at end where id = ${result.id}`);
   }
-  await run(sql`update meta_ads.meta_ad_stores set sender_ran_at = now()`);
+  // Only accounts that are sending: the others had nothing done for them.
+  await run(sql`update meta_ads.meta_ad_stores set sender_ran_at = now() where send_enabled`);
   // 4. Customer audiences that are due, and Lookalikes still to be made.
   const due = await rows<{ store_id: string }>(sql`
     select store_id from meta_ads.meta_ad_stores where audience_enabled and ad_account_id is not null and offline_key_cipher is not null and (

@@ -8,8 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
 import {
-  ago, labelInfo, metaGet, metaPost, money, periodWords, rupeesOf, stageWords, statusTone, statusWords, when, type MetaCenter, type MetaLabel,
+  ago, labelInfo, metaGet, metaPost, money, periodWords, stageWords, statusTone, statusWords, when, type MetaCenter, type MetaLabel,
 } from "@/components/meta-ads/shared";
+import { Adverts } from "@/components/meta-ads/adverts";
 import { ActiveChips, ChoiceChips, FilterGroup, FiltersButton, type ActiveFilter } from "@/components/filters";
 import { itemResults, labels, sources as enquirySources } from "@/components/enquiries/shared";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,8 @@ const titles: Record<MetaView, string> = { flow: "Flow", report: "Report", adver
 
 let centersRequest: Promise<{ admin: boolean; centers: MetaCenter[] }> | null = null;
 const loadCenters = (fresh = false) => { if (fresh) centersRequest = null; return (centersRequest ??= metaGet<{ admin: boolean; centers: MetaCenter[] }>("centers").catch(e => { centersRequest = null; throw e; })); };
+// Signing in or out may mean someone else, and an administrator may have opened another center: never the last list.
+if (typeof window !== "undefined") for (const name of ["org-changed", "app-session"]) window.addEventListener(name, () => { centersRequest = null; });
 // Only a manager of more than one center chooses which (administrators open one center from Admin home).
 const pickedKey = "arex-meta-center";
 
@@ -330,39 +333,6 @@ function ResultSheet({ centerId, id, onClose, onChanged }: { centerId: string; i
       }}>{busy ? "Sending…" : "Send again"}</Button>}
     </div>}
   </Sheet>;
-}
-
-/* ---------------------------------------------------------------- By Advert */
-
-type Advert = { id: string; campaign: string; adset: string; ad: string; spend: number; chats: number; leads: number; purchases: number; value: number; chatCost: number | null; leadCost: number | null; purchaseCost: number | null; raw: Array<[string, number]> };
-type AdvertData = { ready: false } | { ready: true; account: string; shared: string[]; fetchedAt: string; totals: { spend: number; chats: number; leads: number; purchases: number; value: number }; ads: Advert[] };
-
-function Adverts({ centerId, refreshKey }: { centerId: string; refreshKey: number }) {
-  const [days, setDays] = useState<7 | 30 | 90>(30);
-  const load = useCallback(() => metaGet<AdvertData>("adverts", { center: centerId, days, refresh: refreshKey ? "1" : undefined }), [centerId, days, refreshKey]);
-  const { data, error } = useView(load);
-  return <div className="space-y-4">
-    <Segmented label="Period" value={days} onChange={setDays} options={[[7, "7 days"], [30, "30 days"], [90, "90 days"]]} />
-    {error && <Problem text={error} />}
-    {!data ? !error && <Loading /> : !data.ready ? <p className="rounded-2xl border border-dashed p-6 text-center text-sm text-slate-600">This center&apos;s ad account isn&apos;t set up yet, so Meta&apos;s figures can&apos;t be read.</p> : <>
-      <p className="text-sm text-slate-600">From Meta, for {data.account}{data.shared.length ? ` (shared with ${data.shared.join(", ")}, so these are their adverts too)` : ""} · India time · updated {ago(data.fetchedAt)}</p>
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {([["Spent", rupeesOf(data.totals.spend)], ["Chats started", data.totals.chats], ["Leads", data.totals.leads], ["Purchases", data.totals.purchases], ["Purchase value", rupeesOf(data.totals.value)]] as const).map(([label, value]) =>
-          <div key={label} className="rounded-xl bg-slate-100 p-3"><dt className="text-xs text-slate-600">{label}</dt><dd className="mt-1 text-xl font-bold tabular-nums">{typeof value === "number" ? value.toLocaleString("en-IN") : value}</dd></div>)}
-      </dl>
-      {!data.ads.length ? <p className="rounded-2xl border border-dashed p-6 text-center text-sm text-slate-600">No advert spent money in the last {days} days.</p>
-      : <ul className="grid gap-3 md:grid-cols-2">{data.ads.map(ad => <li key={ad.id}><Card>
-        <p className="truncate text-xs text-slate-500">{ad.campaign} › {ad.adset}</p>
-        <p className="truncate font-bold">{ad.ad || "Advert"}</p>
-        <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {([["Spent", rupeesOf(ad.spend), null], ["Chats", ad.chats, ad.chatCost], ["Leads", ad.leads, ad.leadCost], ["Purchases", ad.purchases, ad.purchaseCost]] as const).map(([label, value, cost]) =>
-            <div key={label}><dt className="text-xs text-slate-500">{label}</dt><dd className="font-semibold tabular-nums">{value}</dd>{cost !== null && <dd className="text-xs text-slate-500">{cost ? `${rupeesOf(cost)} each` : "–"}</dd>}</div>)}
-        </dl>
-        {ad.raw.length > 0 && <details className="mt-3 text-sm"><summary className="cursor-pointer py-1 text-brand-text">Everything Meta counted</summary>
-          <ul className="mt-1 space-y-0.5 text-xs text-slate-600">{ad.raw.map(([type, n]) => <li key={type} className="flex justify-between gap-2"><span className="break-all">{type}</span><span className="tabular-nums">{n}</span></li>)}</ul></details>}
-      </Card></li>)}</ul>}
-    </>}
-  </div>;
 }
 
 /* ---------------------------------------------------------------- Audience (design option A: Meta's label groups) */

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { advertFigures, advertReport, countryHash, indiaRange, lookalikeSpec, metaPhone, outcomeOf, phoneHash, purchaseEvent, redact } from "./meta-rules.ts";
+import { advertFigures, daySpans, periodDays, countryHash, lookalikeSpec, metaPhone, outcomeOf, phoneHash, purchaseEvent, redact } from "./meta-rules.ts";
 
 const sha = (t: string) => createHash("sha256").update(t).digest("hex");
 
@@ -51,10 +51,7 @@ test("advert figures take the largest matching value, never the sum", () => {
     { action_type: "purchase", value: "4" }, { action_type: "omni_purchase", value: "5" }, { action_type: "offsite_conversion.fb_pixel_purchase", value: "3" },
     { action_type: "lead", value: "10" },
   ], action_values: [{ action_type: "purchase", value: "9000" }, { action_type: "omni_purchase", value: "9500" }] });
-  assert.deepEqual([f.chats, f.purchases, f.leads, f.value, f.purchaseCost, f.chatCost], [20, 5, 10, 9500, 200, 50]);
-  const report = advertReport([{ ad_id: "a", spend: "10" }, { ad_id: "b", spend: "5", actions: [{ action_type: "lead", value: "1" }] }]);
-  assert.deepEqual(report.ads.map(a => a.id), ["b", "a"]);
-  assert.equal(report.totals.spend, 15);
+  assert.deepEqual([f.spend, f.chats, f.purchases, f.leads, f.value], [1000, 20, 5, 10, 9500]);
 });
 
 test("secrets are cut out of text", () => {
@@ -62,6 +59,18 @@ test("secrets are cut out of text", () => {
   assert.equal(redact("key mysecretkey123 here", "mysecretkey123"), "key [hidden] here");
 });
 
-test("India-time ranges", () => {
-  assert.deepEqual(indiaRange(7, Date.parse("2026-12-07T20:00:00Z")), { since: "2026-12-02", until: "2026-12-08" });
+test("periods follow the ad account's own day, stay inside what Meta keeps, and compare with the stretch before", () => {
+  const now = Date.parse("2026-12-11T20:00:00Z"); // already the 12th in India
+  assert.deepEqual(periodDays("today", "Asia/Kolkata", undefined, undefined, now).since, "2026-12-12");
+  assert.equal(periodDays("today", "America/New_York", undefined, undefined, now).since, "2026-12-11");
+  const week = periodDays("7", "Asia/Kolkata", undefined, undefined, now);
+  assert.deepEqual([week.since, week.until, week.before], ["2026-12-06", "2026-12-12", { since: "2026-11-29", until: "2026-12-05" }]);
+  const last = periodDays("last_month", "Asia/Kolkata", undefined, undefined, now);
+  assert.deepEqual([last.since, last.until], ["2026-11-01", "2026-11-30"]);
+  const wide = periodDays("custom", "Asia/Kolkata", "2010-01-01", "2030-01-01", now);
+  assert.deepEqual([wide.since, wide.until, wide.before], ["2023-12-01", "2026-12-12", null]);
+});
+
+test("days to read are grouped into unbroken stretches", () => {
+  assert.deepEqual(daySpans(["2026-12-03", "2026-12-02", "2026-12-01", "2026-11-28"], 2).map(s => [s.since, s.until]), [["2026-12-02", "2026-12-03"], ["2026-12-01", "2026-12-01"], ["2026-11-28", "2026-11-28"]]);
 });

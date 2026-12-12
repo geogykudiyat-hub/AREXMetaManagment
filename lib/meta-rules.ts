@@ -78,7 +78,7 @@ export function redact(text: string, ...secrets: Array<string | null | undefined
 /* ---------------------------------------------------------------- per-advert figures */
 
 type Action = { action_type: string; value: string };
-export type InsightRow = { campaign_name?: string; adset_name?: string; ad_name?: string; ad_id?: string; spend?: string; actions?: Action[]; action_values?: Action[] };
+export type InsightRow = { campaign_id?: string; campaign_name?: string; adset_id?: string; adset_name?: string; ad_id?: string; ad_name?: string; date_start?: string; spend?: string; impressions?: string; inline_link_clicks?: string; actions?: Action[]; action_values?: Action[] };
 
 const isChat = (t: string) => t.startsWith("onsite_conversion.messaging_conversation_started") || t.startsWith("messaging_conversation_started");
 const isLead = (t: string) => t === "lead" || t === "onsite_conversion.lead_grouped" || t.endsWith(".lead") || t === "offsite_conversion.fb_pixel_lead";
@@ -88,26 +88,53 @@ const isPurchase = (t: string) => t === "purchase" || t === "omni_purchase" || t
 const largest = (list: Action[] | undefined, match: (t: string) => boolean) => (list ?? []).filter(a => match(a.action_type)).reduce((m, a) => Math.max(m, Number(a.value) || 0), 0);
 
 export function advertFigures(row: InsightRow) {
-  const spend = Number(row.spend) || 0;
-  const chats = largest(row.actions, isChat), leads = largest(row.actions, isLead), purchases = largest(row.actions, isPurchase);
-  const each = (n: number) => n ? Math.round((spend / n) * 100) / 100 : null;
   return {
-    id: row.ad_id ?? "", campaign: row.campaign_name ?? "", adset: row.adset_name ?? "", ad: row.ad_name ?? "",
-    spend, chats, leads, purchases, value: largest(row.action_values, isPurchase),
-    chatCost: each(chats), leadCost: each(leads), purchaseCost: each(purchases),
-    raw: (row.actions ?? []).map(a => [a.action_type, Number(a.value) || 0] as [string, number]),
+    spend: Number(row.spend) || 0, impressions: Number(row.impressions) || 0, clicks: Number(row.inline_link_clicks) || 0,
+    chats: largest(row.actions, isChat), leads: largest(row.actions, isLead), purchases: largest(row.actions, isPurchase), value: largest(row.action_values, isPurchase),
   };
 }
 
-/** Totals and adverts, sorted by purchases, then leads, then spend. */
-export function advertReport(rows: InsightRow[]) {
-  const ads = rows.map(advertFigures).sort((a, b) => b.purchases - a.purchases || b.leads - a.leads || b.spend - a.spend);
-  const sum = (k: "spend" | "chats" | "leads" | "purchases" | "value") => Math.round(ads.reduce((t, a) => t + a[k], 0) * 100) / 100;
-  return { totals: { spend: sum("spend"), chats: sum("chats"), leads: sum("leads"), purchases: sum("purchases"), value: sum("value") }, ads };
+/* ---------------------------------------------------------------- dates, in the ad account's own time zone */
+
+export const periods = ["today", "yesterday", "7", "30", "month", "last_month", "custom"] as const;
+export type Period = (typeof periods)[number];
+/** Meta keeps figures this long. */
+export const keptMonths = 37;
+/** Longer stretches than this aren't compared with the one before. */
+const compareDays = 92;
+
+export const dayPlus = (day: string, days: number) => new Date(Date.parse(day + "T00:00:00Z") + days * 86_400_000).toISOString().slice(0, 10);
+export function dayIn(zone: string, now = Date.now()) {
+  const day = (timeZone: string) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  try { return day(zone); } catch { return day("Asia/Kolkata"); }
+}
+/** The earliest day Meta still answers for. */
+export function earliestDay(today: string) {
+  const [y, m] = today.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1 - keptMonths + 1, 1)).toISOString().slice(0, 10);
 }
 
-/** India-time start and end dates (YYYY-MM-DD) for the last `days` days, today included. */
-export function indiaRange(days: number, now = Date.now()) {
-  const day = (ms: number) => new Date(ms + 5.5 * 3_600_000).toISOString().slice(0, 10);
-  return { since: day(now - (days - 1) * 86_400_000), until: day(now) };
+/** First and last day of the period (kept inside what Meta has, never in the future), and the same length just before. */
+export function periodDays(period: Period, zone: string, from?: string, to?: string, now = Date.now()) {
+  const today = dayIn(zone, now), monthStart = today.slice(0, 8) + "01", first = earliestDay(today);
+  let since = today, until = today;
+  if (period === "yesterday") since = until = dayPlus(today, -1);
+  else if (period === "7" || period === "30") since = dayPlus(today, 1 - Number(period));
+  else if (period === "month") since = monthStart;
+  else if (period === "last_month") { until = dayPlus(monthStart, -1); since = until.slice(0, 8) + "01"; }
+  else if (period === "custom" && from && to) { since = from; until = to; }
+  until = until > today ? today : until < first ? first : until;
+  since = since > until ? until : since < first ? first : since;
+  const length = Math.round((Date.parse(until) - Date.parse(since)) / 86_400_000) + 1, beforeSince = dayPlus(since, -length);
+  return { since, until, today, before: length <= compareDays && beforeSince >= first ? { since: beforeSince, until: dayPlus(since, -1) } : null };
+}
+
+/** Days (newest first) as unbroken stretches of at most `most` days, newest first. */
+export function daySpans(days: string[], most: number) {
+  const spans: Array<{ since: string; until: string; length: number }> = [];
+  for (const day of days) {
+    const last = spans.at(-1);
+    if (last && last.length < most && dayPlus(last.since, -1) === day) { last.since = day; last.length++; } else spans.push({ since: day, until: day, length: 1 });
+  }
+  return spans;
 }
